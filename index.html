@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>SnapCAM Proto v0.2 - CNCプラズマ/レーザー用Gコード生成</title>
+<title>SnapCAM Proto v0.3 - CNCプラズマ/レーザー用Gコード生成</title>
 <style>
   :root {
     --bg: #12151a;
@@ -71,7 +71,7 @@
 </head>
 <body>
 
-<h1>⚡ SnapCAM <span class="badge">PROTO v0.2</span></h1>
+<h1>⚡ SnapCAM <span class="badge">PROTO v0.3</span></h1>
 
 <!-- 1. API設定 -->
 <div class="card">
@@ -143,8 +143,8 @@
 
     <!-- 多角形頂点リスト（X,Y座標 mm） -->
     <div id="polyGroup" style="display:none; margin-top: 10px;">
-      <label>頂点座標 (X,Y mm / 反時計回りで入力) — 例: 0,0 -> 135,0 -> 135,80 -> 65,80 -> 65,120 -> 0,120</label>
-      <textarea id="polyPointsInput" rows="3" style="font-family: monospace; font-size: 0.85rem;" oninput="updatePolyFromText()"></textarea>
+      <label>頂点座標 (X,Y mm / 反時計回りで入力) — (0,0)から時計回り/反時計回りの各頂点</label>
+      <textarea id="polyPointsInput" rows="4" style="font-family: monospace; font-size: 0.85rem;" oninput="updatePolyFromText()"></textarea>
     </div>
   </div>
 
@@ -199,19 +199,16 @@ let partData = {
     diameter: 150,
     points: [
       { x: 0, y: 0 },
-      { x: 135, y: 0 },
-      { x: 135, y: 80 },
-      { x: 65, y: 80 },
+      { x: 0, y: 120 },
       { x: 65, y: 120 },
-      { x: 0, y: 120 }
+      { x: 65, y: 50 },
+      { x: 105, y: 50 },
+      { x: 105, y: 80 },
+      { x: 135, y: 80 },
+      { x: 135, y: 0 }
     ]
   },
-  holes: [
-    { type: 'circle', x: 20, y: 20, d: 10, w: 20, h: 20 },
-    { type: 'circle', x: 130, y: 20, d: 10, w: 20, h: 20 },
-    { type: 'circle', x: 20, y: 80, d: 10, w: 20, h: 20 },
-    { type: 'circle', x: 130, y: 80, d: 10, w: 20, h: 20 }
-  ]
+  holes: []
 };
 
 let resizedBase64Image = null;
@@ -275,6 +272,28 @@ function setStatus(msg, color = '#d29922') {
   el.style.color = color;
 }
 
+// 辺（方向＋長さ）のリストから (0,0) 起点で頂点座標を算出
+function segmentsToPoints(segments) {
+  const pts = [{ x: 0, y: 0 }];
+  let x = 0, y = 0;
+  for (const seg of segments) {
+    const len = Number(seg.length) || 0;
+    const dir = String(seg.dir || '').toLowerCase();
+    if (len <= 0) continue;
+    if (dir === 'right' || dir === '+x' || dir === 'e') x += len;
+    else if (dir === 'left' || dir === '-x' || dir === 'w') x -= len;
+    else if (dir === 'up' || dir === '+y' || dir === 'n') y += len;
+    else if (dir === 'down' || dir === '-y' || dir === 's') y -= len;
+    pts.push({ x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) });
+  }
+  // 終点が (0,0) に近ければ重複頂点を削除
+  if (pts.length > 3) {
+    const last = pts[pts.length - 1];
+    if (Math.hypot(last.x, last.y) < 1.0) pts.pop();
+  }
+  return pts;
+}
+
 async function analyzeDrawing() {
   const apiKey = document.getElementById('apiKey').value.trim();
   if (!apiKey) {
@@ -285,18 +304,19 @@ async function analyzeDrawing() {
 
   const btn = document.getElementById('analyzeBtn');
   btn.disabled = true;
-  setStatus('⏳ AIが図面の寸法と穴位置を解析中...', '#d29922');
+  setStatus('⏳ AIが図面の辺寸法と穴位置を解析中...', '#d29922');
 
   const prompt = `
 あなたはCNCプラズマ・レーザー加工機の熟練CAMオペレーターです。
-添付された手書きの機械部品スケッチ画像を解析し、加工用の幾何学データをJSON形式で抽出してください。
+添付された手書きの機械部品スケッチ画像を解析し、図面に書かれた数字を正確に読み取ってJSON形式で出力してください。
 
-【解析ルール】
-1. 手書きの線が多少歪んでいたり、円が楕円に見えても、意図された「正確な直線・直角・真円」として解釈してください。
-2. 単位はすべてミリメートル(mm)の数値にしてください。
-3. 座標系は「外形の最も左下の頂点を原点 (x=0, y=0)」とし、右方向が +X、上方向が +Y です。
-4. 外形が単純な長方形なら "type": "rect"、真円なら "type": "circle"、L字や段差のある折れ線形状なら "type": "polygon" とし、反時計回りの頂点配列 "points": [{"x":0,"y":0}, ...] を算出してください。
-5. 穴の位置(x, y)は「穴の中心座標」を原点(0,0)基準で計算してください。穴がなければ "holes": [] にしてください。
+【最重要ルール：数字の誤読防止】
+- 図面に書かれた手書き数字（例: 120, 65, 70, 80, 60, 135, 40, 50 など）と矢印の向きを慎重に読み取ってください。
+- 多角形（L字や段差・切り込みのある形状）の場合は、左下角 (0, 0) からスタートし、輪郭に沿って順番に移動する「各辺の方向(dir)と長さ(length mm)」を segments 配列に列挙してください。
+  - dir は "up", "down", "left", "right" のいずれかを使ってください。
+  - 例：左辺を上へ120mm → {"dir":"up","length":120}、上辺を右へ65mm → {"dir":"right","length":65}。
+- 単純な長方形なら type: "rect"（width, height）、真円なら type: "circle"（diameter）でも構いません。
+- 内側の穴や切り抜き穴があれば holes 配列に中心座標(x, y)を (0,0) 基準で入れてください（外周の凹み・段差は holes ではなく outer の segments に入れてください）。
 
 【出力JSONスキーマ】
 {
@@ -305,16 +325,18 @@ async function analyzeDrawing() {
     "width": 数値,
     "height": 数値,
     "diameter": 数値,
-    "points": [{"x": 数値, "y": 数値}]
+    "segments": [
+      { "dir": "up" | "down" | "left" | "right", "length": 数値 }
+    ]
   },
   "holes": [
     {
       "type": "circle" | "rect",
-      "x": 中心X座標,
-      "y": 中心Y座標,
-      "d": 直径,
-      "w": 幅,
-      "h": 高さ
+      "x": 数値,
+      "y": 数値,
+      "d": 数値,
+      "w": 数値,
+      "h": 数値
     }
   ]
 }
@@ -333,7 +355,7 @@ async function analyzeDrawing() {
         }],
         generationConfig: {
           response_mime_type: "application/json",
-          temperature: 0.1
+          temperature: 0.05
         }
       })
     });
@@ -347,10 +369,16 @@ async function analyzeDrawing() {
     const jsonText = result.candidates[0].content.parts[0].text;
     const parsed = JSON.parse(jsonText);
 
-    const oType = ['rect', 'circle', 'polygon'].includes(parsed.outer?.type) ? parsed.outer.type : 'rect';
-    const pts = Array.isArray(parsed.outer?.points) && parsed.outer.points.length >= 3
-      ? parsed.outer.points.map(p => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }))
-      : partData.outer.points;
+    let oType = ['rect', 'circle', 'polygon'].includes(parsed.outer?.type) ? parsed.outer.type : 'rect';
+    let pts = partData.outer.points;
+
+    if (Array.isArray(parsed.outer?.segments) && parsed.outer.segments.length >= 3) {
+      const builtPts = segmentsToPoints(parsed.outer.segments);
+      if (builtPts.length >= 3) {
+        pts = builtPts;
+        oType = 'polygon';
+      }
+    }
 
     partData.outer = {
       type: oType,
@@ -371,7 +399,7 @@ async function analyzeDrawing() {
 
     syncDataToUI();
     renderPreview();
-    setStatus('✅ 図面の読み取りが完了しました！プレビューと数値を確認してください。', '#3fb950');
+    setStatus('✅ 解析完了！プレビューと頂点座標・寸法を確認して微調整してください。', '#3fb950');
   } catch (err) {
     console.error(err);
     setStatus('❌ 解析エラー: ' + err.message, '#f85149');
@@ -500,17 +528,57 @@ function removeHole(idx) {
   renderPreview();
 }
 
-// 多角形の重心基準オフセット計算（簡易外向きオフセット）
+// 多角形の各辺を法線方向へ正確にオフセットする計算
 function getOffsetPolygon(pts, offset) {
-  if (!pts || pts.length < 3) return [];
-  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-  return pts.map(p => {
-    const dx = p.x - cx;
-    const dy = p.y - cy;
+  const n = pts.length;
+  if (n < 3) return [];
+
+  // 符号付き面積で時計回り/反時計回りを判定（反時計回りなら area > 0）
+  let area2 = 0;
+  for (let i = 0; i < n; i++) {
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    area2 += (p1.x * p2.y - p2.x * p1.y);
+  }
+  const sign = area2 >= 0 ? 1 : -1; // 反時計回りなら右法線(-dy, dx)が外向き
+
+  // 各辺のオフセット線分を求める
+  const shiftedEdges = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
     const len = Math.hypot(dx, dy) || 1;
-    return { x: p.x + (dx / len) * offset, y: p.y + (dy / len) * offset };
-  });
+    // 外向き単位法線ベクトル
+    const nx = sign * (dy / len);
+    const ny = sign * (-dx / len);
+
+    shiftedEdges.push({
+      p1: { x: a.x + nx * offset, y: a.y + ny * offset },
+      p2: { x: b.x + nx * offset, y: b.y + ny * offset }
+    });
+  }
+
+  // 隣り合うオフセット線分の交点を求める
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const e1 = shiftedEdges[(i - 1 + n) % n];
+    const e2 = shiftedEdges[i];
+
+    const x1 = e1.p1.x, y1 = e1.p1.y, x2 = e1.p2.x, y2 = e1.p2.y;
+    const x3 = e2.p1.x, y3 = e2.p1.y, x4 = e2.p2.x, y4 = e2.p2.y;
+
+    const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+    if (Math.abs(denom) < 1e-6) {
+      out.push({ x: Number(e2.p1.x.toFixed(3)), y: Number(e2.p1.y.toFixed(3)) });
+    } else {
+      const px = ((x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)) / denom;
+      const py = ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / denom;
+      out.push({ x: Number(px.toFixed(3)), y: Number(py.toFixed(3)) });
+    }
+  }
+  return out;
 }
 
 function getBounds() {
@@ -630,7 +698,7 @@ function generateGCode() {
   const pierce = parseFloat(document.getElementById('pierceDelay').value) || 0;
 
   const lines = [];
-  lines.push(`; Generated by SnapCAM Proto v0.2`);
+  lines.push(`; Generated by SnapCAM Proto v0.3`);
   lines.push(`; Kerf: ${kerf}mm, Feed: ${feed}mm/min, Pierce: ${pierce}s`);
   lines.push(`G21 ; Millimeter units`);
   lines.push(`G90 ; Absolute positioning`);
@@ -648,7 +716,6 @@ function generateGCode() {
     lines.push(`M5 ; Torch OFF`);
   };
 
-  // 1. 内穴
   partData.holes.forEach((h, i) => {
     lines.push(`; --- Hole #${i + 1} (${h.type}) ---`);
     if (h.type === 'circle') {
@@ -677,7 +744,6 @@ function generateGCode() {
     lines.push(``);
   });
 
-  // 2. 外周
   lines.push(`; --- Outer Profile (${partData.outer.type}) ---`);
   if (partData.outer.type === 'circle') {
     const rDesign = partData.outer.diameter / 2;
