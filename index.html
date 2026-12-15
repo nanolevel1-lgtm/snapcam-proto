@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.10</title>
+  <title>SnapCAM Proto v0.4.11</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -96,12 +96,20 @@
     }
     .step-box {
       display: grid;
-      grid-template-columns: 1fr auto auto auto;
+      grid-template-columns: 1fr;
       gap: 8px;
       margin-top: 10px;
-      align-items: center;
     }
-    .step-box button { width: auto; padding: 11px 12px; white-space: nowrap; }
+    .step-action-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .step-action-row button {
+      padding: 11px 8px;
+      white-space: nowrap;
+      font-size: 0.92rem;
+    }
     .diag-box {
       background: var(--panel-2);
       border: 1px solid #0284c7;
@@ -111,11 +119,10 @@
     }
     .diag-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr auto;
+      grid-template-columns: 1fr 1fr;
       gap: 8px;
       align-items: end;
     }
-    .diag-grid button { width: auto; padding: 11px 14px; white-space: nowrap; }
     .rdir-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -183,7 +190,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.10</h1>
+      <h1>SnapCAM Proto v0.4.11</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに方向・斜め(ΔX,ΔY)・R（外/内）・C面取り・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
@@ -250,10 +257,12 @@
 
         <div id="orthoInputArea">
           <div class="step-box">
-            <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm)" />
-            <button id="addStepBtn" type="button">追加</button>
-            <button id="rModeBtn" type="button" class="r-btn">R 半径</button>
-            <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
+            <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm) を入力" />
+            <div class="step-action-row">
+              <button id="addStepBtn" type="button">追加</button>
+              <button id="rModeBtn" type="button" class="r-btn">R 半径</button>
+              <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
+            </div>
           </div>
 
           <div class="rdir-row">
@@ -275,7 +284,9 @@
               <label for="diagDy">ΔY 縦移動 (mm)</label>
               <input id="diagDy" type="number" step="0.1" inputmode="decimal" placeholder="例: 20 または -15" />
             </div>
-            <button id="addDiagBtn" type="button">斜め追加</button>
+          </div>
+          <div class="row-actions">
+            <button id="addDiagBtn" type="button">＋ 斜め線を追加</button>
           </div>
         </div>
 
@@ -360,13 +371,10 @@
     const state = {
       imageBase64: null,
       imageMime: "image/jpeg",
-      activeDir: "U", // "U" | "R" | "D" | "L" | "DIAG"
+      activeDir: "U",
       rMode: false,
       cMode: false,
-      rDir: "out", // "out" | "in"
-      // 各ステップ:
-      // 直交: { kind: "ortho", dir: "U"|"R"|"D"|"L", len: number, rAfter: number, rDir: "out"|"in", cAfter: number }
-      // 斜め: { kind: "diag", dx: number, dy: number, rAfter: number, rDir: "out"|"in", cAfter: number }
+      rDir: "out",
       steps: [],
       holes: []
     };
@@ -413,15 +421,15 @@
       const rDirText = state.rDir === "out" ? "外（膨らみ）" : "内（えぐり）";
       if (state.rMode) {
         $("inputHint").innerHTML = `角R入力モード（<strong>${rDirText}</strong>）: <strong>R半径 (mm)</strong> を入れて「追加」（※辺の長さは変わりません）`;
-        $("stepValueInput").placeholder = `R半径 (${state.rDir === "out" ? "外" : "内"})`;
+        $("stepValueInput").placeholder = `R半径 (mm) を入力 [${state.rDir === "out" ? "外" : "内"}]`;
       } else if (state.cMode) {
         $("inputHint").innerHTML = `面取り(C)入力モード: <strong>C寸法 (mm)</strong> を入れて「追加」（※角をC寸法で斜めカット、辺の長さは変わりません）`;
-        $("stepValueInput").placeholder = "C面取り (mm)";
+        $("stepValueInput").placeholder = "C面取り (mm) を入力";
       } else if (isDiag) {
-        $("inputHint").innerHTML = `斜め入力モード: <strong>ΔX（横）</strong> と <strong>ΔY（縦）</strong> を入れて「斜め追加」`;
+        $("inputHint").innerHTML = `斜め入力モード: <strong>ΔX（横）</strong> と <strong>ΔY（縦）</strong> を入れて「＋ 斜め線を追加」`;
       } else {
         $("inputHint").innerHTML = `選択中: <strong>${dirLabel[state.activeDir]}</strong> ／ Rの向き: <strong>${rDirText}</strong>`;
-        $("stepValueInput").placeholder = "寸法 (mm)";
+        $("stepValueInput").placeholder = `${dirLabel[state.activeDir]} の寸法 (mm) を入力`;
       }
     }
 
@@ -487,7 +495,6 @@
       return { dx: v.x * len, dy: v.y * len };
     }
 
-    // ステップ列から頂点列を生成（R・C面取りとも各辺の入力寸法は変えずにコーナー付近を展開）
     function buildPointsFromSteps(steps) {
       if (!steps || steps.length === 0) return [];
       const pts = [{ x: 0, y: 0 }];
@@ -510,19 +517,16 @@
           const len2 = Math.hypot(d2.dx, d2.dy);
 
           if (len1 > 1e-6 && len2 > 1e-6) {
-            // コーナーから前辺方向・次辺方向への単位ベクトル
             const u1x = -d1.dx / len1;
             const u1y = -d1.dy / len1;
             const u2x = d2.dx / len2;
             const u2y = d2.dy / len2;
 
             if (cReq > 0) {
-              // 面取り（C寸法）：前辺・次辺それぞれから c だけ戻った2点を結ぶ
               const c = Math.min(cReq, len1 * 0.45, len2 * 0.45);
               pts.push({ x: nx + u1x * c, y: ny + u1y * c });
               pts.push({ x: nx + u2x * c, y: ny + u2y * c });
             } else if (rReq > 0) {
-              // 角R：直交コーナーなら外/内R、それ以外の角度でも丸め点展開
               const dot = u1x * u2x + u1y * u2y;
               const r = Math.min(rReq, len1 * 0.45, len2 * 0.45);
               const p0 = { x: nx + u1x * r, y: ny + u1y * r };
@@ -974,7 +978,7 @@
       const cutPoints = offsetPolygon(points, halfKerf);
 
       const lines = [
-        "; Generated by SnapCAM Proto v0.4.10",
+        "; Generated by SnapCAM Proto v0.4.11",
         `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
         "G21 ; Millimeter units",
         "G90 ; Absolute positioning",
