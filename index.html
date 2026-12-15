@@ -346,19 +346,24 @@ async function analyzeDrawing() {
 
   const prompt = `
 あなたはCNCプラズマ・レーザー加工機の熟練CAMオペレーターです。
-添付された手書きスケッチ画像を読み取り、寸法や形状を整理してからJSON形式で出力してください。
+添付された手書きスケッチ画像を読み取り、以下の「記入ルール」に従って寸法・形状・穴・角度・フィレットを整理してからJSON形式で出力してください。
 
-【推論の手順（必ずこの順で整理すること）】
-1. まず "reading_notes" に、画像内に見えているすべての手書き数字・単位・矢印・寸法線が「どの辺や位置を指しているか」を箇条書きまたは短いメモとして書き出してください。
-2. 矢印の先端と根元、数字が書かれている場所をよく見比べ、数字の読み間違い（例: 65と70、40と60など）や辺の取り違えがないか確認してください。
-3. 左下角 (0, 0) からスタートし、外周輪郭に沿って順番にたどる「各辺の方向(dir)と長さ(length mm)」を "segments" に組み立ててください。
-   - dir は "up", "down", "left", "right" のいずれかを使ってください。
-   - 閉じた輪郭になるよう、全体の横幅・縦高さ・段差の整合性も意識してください。
-4. 内側の穴があれば "holes" に中心座標(x, y)を (0,0) 基準で入れてください。
+【手書き記入ルール】
+1. 記号なしの数字はすべてミリメートル(mm)単位の寸法値（長さ・幅・深さ・位置など）です。
+2. 丸穴の直径は頭に「Φ」が付きます（例: Φ10）。
+3. 角度は頭に「∠」が付きます（例: ∠45）。「∠」が付いていない角はすべて直角(90度)として扱ってください。
+4. 角の近くに「R」＋数字（例: R5）があれば、その角のフィレット半径(mm)です。
+5. 欄外に「全R」＋数字（例: 全R3）があれば、すべての角にその半径のフィレットを適用します。
+
+【推論の手順】
+1. まず "reading_notes" に、読み取った数字・Φ・∠・R・全Rと、それらがどの辺・角・穴に対応しているかをメモ書きしてください。
+2. 左下角 (0, 0) からスタートし、外周輪郭に沿って順番にたどる「各辺の方向(dir)と長さ(length mm)」を "segments" に組み立ててください（dir は "up", "down", "left", "right"）。
+3. 丸穴があれば "holes" に中心座標(x, y)を (0,0) 基準、直径 d を mm で入れてください。
+4. フィレットや全Rの情報があれば "fillets" にまとめてください。
 
 【出力JSONスキーマ】
 {
-  "reading_notes": "読み取った数字と対応のメモ",
+  "reading_notes": "読み取りメモ",
   "outer": {
     "type": "rect" | "circle" | "polygon",
     "width": 数値,
@@ -377,7 +382,11 @@ async function analyzeDrawing() {
       "w": 数値,
       "h": 数値
     }
-  ]
+  ],
+  "fillets": {
+    "all_r": 数値またはnull,
+    "notes": "角Rのメモ"
+  }
 }
 `;
 
@@ -408,7 +417,11 @@ async function analyzeDrawing() {
     const jsonText = result.candidates[0].content.parts[0].text;
     const parsed = JSON.parse(jsonText);
 
-    setAiNote(parsed.reading_notes || '');
+    const filletNote = parsed.fillets?.notes
+      ? `\n[R/全R情報] all_r=${parsed.fillets.all_r ?? 'なし'} / ${parsed.fillets.notes}`
+      : (parsed.fillets?.all_r ? `\n[全R] R${parsed.fillets.all_r}` : '');
+
+    setAiNote((parsed.reading_notes || '') + filletNote);
 
     let oType = ['rect', 'circle', 'polygon'].includes(parsed.outer?.type) ? parsed.outer.type : 'rect';
     let pts = partData.outer.points;
