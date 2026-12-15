@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.8</title>
+  <title>SnapCAM Proto v0.4.9</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -15,6 +15,7 @@
       --accent-hover: #2563eb;
       --ok: #22c55e;
       --warn: #f59e0b;
+      --danger: #dc2626;
       --border: #334155;
     }
     * { box-sizing: border-box; }
@@ -74,6 +75,14 @@
     button.r-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
     button.rdir-btn { background: #334155; padding: 9px 10px; font-size: 0.9rem; }
     button.rdir-btn.active { background: #d97706; outline: 2px solid #fde68a; }
+    button.del-btn {
+      width: auto;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      background: #7f1d1d;
+      border: 1px solid #ef4444;
+    }
+    button.del-btn:hover { background: var(--danger); }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
@@ -97,7 +106,7 @@
       gap: 8px;
       margin-top: 8px;
     }
-    .step-list {
+    .step-list, .hole-list {
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -108,6 +117,21 @@
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+    }
+    .hole-list {
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hole-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .step-chip {
       background: #1e293b;
@@ -143,9 +167,9 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.8</h1>
+      <h1>SnapCAM Proto v0.4.9</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
-        原点（最底辺の左端 0,0）から時計回りに方向入力・R（外/内）指定・穴(x,y)指定 → カーフ補正付きGコード生成
+        原点（最底辺の左端 0,0）から時計回りに方向入力・R（外/内）指定・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
     </div>
 
@@ -230,7 +254,7 @@
       </div>
 
       <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
-        <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm）</label>
+        <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm — 複数追加＆個別取消可）</label>
         <div class="grid-3">
           <div>
             <label for="holeX">穴 x (mm)</label>
@@ -246,9 +270,11 @@
           </div>
         </div>
         <div class="row-actions">
-          <button id="applyHoleBtn" type="button" class="secondary">この穴位置を反映</button>
-          <button id="clearHoleBtn" type="button" class="secondary">穴なしにする</button>
+          <button id="addHoleBtn" type="button">＋ 穴を追加</button>
+          <button id="undoHoleBtn" type="button" class="secondary">直前の穴を取消</button>
+          <button id="clearHoleBtn" type="button" class="secondary">全穴を取消</button>
         </div>
+        <div id="holeList" class="hole-list"></div>
       </div>
 
       <div class="row-actions" style="margin-top: 14px;">
@@ -299,8 +325,9 @@
       imageMime: "image/jpeg",
       activeDir: "U",
       rMode: false,
-      rDir: "out", // "out"（外：膨らみ） | "in"（内：えぐり）
-      steps: []
+      rDir: "out",
+      steps: [],
+      holes: []
     };
 
     const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左" };
@@ -387,8 +414,6 @@
       };
     }
 
-    // ステップ列から頂点列を生成
-    // ユーザーが指定した rDir（"out" = 外へ膨らみ / "in" = 内へえぐり）に従って角Rを反映
     function buildPointsFromSteps(steps) {
       if (!steps || steps.length === 0) return [];
       const pts = [{ x: 0, y: 0 }];
@@ -414,7 +439,6 @@
             const p0 = { x: nx - v1.x * r, y: ny - v1.y * r };
             const p2 = { x: nx + v2.x * r, y: ny + v2.y * r };
 
-            // 弦の中点から角頂点へ向かうベクトル（outならこちら側へ膨らみ、inなら逆側へえぐる）
             const mid = { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 };
             const toCorner = { x: nx - mid.x, y: ny - mid.y };
             const dLen = Math.max(1e-6, Math.hypot(toCorner.x, toCorner.y));
@@ -471,6 +495,39 @@
           }).join("");
 
       drawPreview();
+    }
+
+    function renderHolesUI() {
+      $("holesText").value = JSON.stringify(state.holes, null, 2);
+      const listEl = $("holeList");
+
+      if (state.holes.length === 0) {
+        listEl.innerHTML = '<span style="color: var(--muted);">登録された穴はありません。x, y, 直径 Φ を入れて「＋ 穴を追加」を押してください。</span>';
+      } else {
+        listEl.innerHTML = "";
+        state.holes.forEach((h, idx) => {
+          const row = document.createElement("div");
+          row.className = "hole-item";
+
+          const text = document.createElement("span");
+          text.textContent = `穴 #${idx + 1} : x=${h.cx}, y=${h.cy}, Φ${h.d}`;
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "del-btn";
+          delBtn.textContent = "× 取消";
+          delBtn.addEventListener("click", () => {
+            state.holes.splice(idx, 1);
+            renderHolesUI();
+            drawPreview();
+            $("statusMsg").textContent = `✅ 穴 #${idx + 1} を取消しました。`;
+          });
+
+          row.appendChild(text);
+          row.appendChild(delBtn);
+          listEl.appendChild(row);
+        });
+      }
     }
 
     function commitStepInput() {
@@ -533,7 +590,7 @@
         });
     }
 
-    function parseHoles(text) {
+    function parseHolesText(text) {
       try {
         const parsed = JSON.parse(text);
         if (!Array.isArray(parsed)) return [];
@@ -550,7 +607,7 @@
       }
     }
 
-    $("applyHoleBtn").addEventListener("click", () => {
+    $("addHoleBtn").addEventListener("click", () => {
       const cx = parseFloat($("holeX").value);
       const cy = parseFloat($("holeY").value);
       const d = parseFloat($("holeD").value);
@@ -558,18 +615,25 @@
         $("statusMsg").innerHTML = '<span class="warn">⚠️ 穴の x, y, 直径 Φ を正しく入力してください。</span>';
         return;
       }
-      $("holesText").value = JSON.stringify([{ type: "circle", cx, cy, d }], null, 2);
-      $("statusMsg").textContent = `✅ 穴（x:${cx}, y:${cy}, Φ${d}）を反映しました。`;
+      state.holes.push({ type: "circle", cx, cy, d });
+      renderHolesUI();
       drawPreview();
+      $("statusMsg").textContent = `✅ 穴 #${state.holes.length}（x:${cx}, y:${cy}, Φ${d}）を追加しました。`;
+    });
+
+    $("undoHoleBtn").addEventListener("click", () => {
+      if (state.holes.length === 0) return;
+      const removed = state.holes.pop();
+      renderHolesUI();
+      drawPreview();
+      $("statusMsg").textContent = `✅ 直前の穴（x:${removed.cx}, y:${removed.cy}, Φ${removed.d}）を取消しました。`;
     });
 
     $("clearHoleBtn").addEventListener("click", () => {
-      $("holeX").value = "";
-      $("holeY").value = "";
-      $("holeD").value = "";
-      $("holesText").value = "[]";
-      $("statusMsg").textContent = "✅ 穴をクリアしました。";
+      state.holes = [];
+      renderHolesUI();
       drawPreview();
+      $("statusMsg").textContent = "✅ すべての穴を取消しました。";
     });
 
     function signedArea(pts) {
@@ -650,7 +714,7 @@
       }
 
       const points = parsePointsText($("pointsText").value);
-      const holes = parseHoles($("holesText").value);
+      const holes = state.holes;
       const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
       const halfKerf = kerf / 2;
       const cutPoints = offsetPolygon(points, halfKerf);
@@ -742,7 +806,7 @@
 
     function generateGCode() {
       const points = parsePointsText($("pointsText").value);
-      const holes = parseHoles($("holesText").value);
+      const holes = state.holes;
       const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
       const halfKerf = kerf / 2;
       const feed = Math.max(100, parseFloat($("feedRate").value) || 1800);
@@ -750,7 +814,7 @@
       const cutPoints = offsetPolygon(points, halfKerf);
 
       const lines = [
-        "; Generated by SnapCAM Proto v0.4.8",
+        "; Generated by SnapCAM Proto v0.4.9",
         `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
         "G21 ; Millimeter units",
         "G90 ; Absolute positioning",
@@ -794,12 +858,6 @@
     }
 
     $("finishInputBtn").addEventListener("click", () => {
-      const cx = parseFloat($("holeX").value);
-      const cy = parseFloat($("holeY").value);
-      const d = parseFloat($("holeD").value);
-      if (Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(d) && d > 0) {
-        $("holesText").value = JSON.stringify([{ type: "circle", cx, cy, d }], null, 2);
-      }
       generateGCode();
       $("gcodeCard").scrollIntoView({ behavior: "smooth" });
       $("statusMsg").textContent = "✅ 入力完了：プレビュー更新＆Gコードを生成しました。";
@@ -871,21 +929,16 @@
           syncFromSteps();
         }
 
-        if (Array.isArray(parsed.holes) && parsed.holes.length > 0) {
-          const h0 = parsed.holes[0];
-          $("holeX").value = Number(h0.cx) || 0;
-          $("holeY").value = Number(h0.cy) || 0;
-          $("holeD").value = Number(h0.d) || 10;
-          $("holesText").value = JSON.stringify(
-            parsed.holes.map((h) => ({
+        if (Array.isArray(parsed.holes)) {
+          state.holes = parsed.holes
+            .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
+            .map((h) => ({
               type: "circle",
               cx: Number(h.cx) || 0,
               cy: Number(h.cy) || 0,
               d: Number(h.d) || 10
-            })),
-            null,
-            2
-          );
+            }));
+          renderHolesUI();
         }
 
         drawPreview();
@@ -896,7 +949,13 @@
       }
     });
 
-    ["pointsText", "holesText", "kerfWidth"].forEach((id) => {
+    $("holesText").addEventListener("input", () => {
+      state.holes = parseHolesText($("holesText").value);
+      renderHolesUI();
+      drawPreview();
+    });
+
+    ["pointsText", "kerfWidth"].forEach((id) => {
       $(id).addEventListener("input", drawPreview);
       $(id).addEventListener("change", drawPreview);
     });
@@ -912,6 +971,7 @@
     });
 
     updateHint();
+    renderHolesUI();
     syncFromSteps();
   </script>
 </body>
