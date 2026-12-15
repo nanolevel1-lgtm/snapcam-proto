@@ -1,925 +1,809 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>SnapCAM Proto v0.4.3 - CNCプラズマ/レーザー用Gコード生成</title>
-<style>
-  :root {
-    --bg: #12151a;
-    --panel: #1c2128;
-    --border: #30363d;
-    --text: #e6edf3;
-    --muted: #8b949e;
-    --accent: #2f81f7;
-    --accent-hover: #388bfd;
-    --danger: #f85149;
-    --success: #3fb950;
-    --warn: #d29922;
-  }
-  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { margin: 0; padding: 12px; background: var(--bg); color: var(--text); line-height: 1.4; }
-  h1 { font-size: 1.15rem; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
-  .badge { background: var(--accent); color: #fff; font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
-  .card-title { font-size: 0.9rem; font-weight: bold; margin-bottom: 10px; color: #fff; border-left: 3px solid var(--accent); padding-left: 8px; }
-  label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
-  input[type="text"], input[type="password"], input[type="number"], select, textarea {
-    width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
-    padding: 8px 10px; border-radius: 6px; font-size: 0.95rem;
-  }
-  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    width: 100%; padding: 12px; border: none; border-radius: 6px; font-size: 0.95rem;
-    font-weight: bold; cursor: pointer; color: #fff; background: var(--accent); transition: 0.15s;
-  }
-  .btn:hover { background: var(--accent-hover); }
-  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-  .btn-success { background: var(--success); color: #000; }
-  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 8px; font-size: 0.85rem; }
-  .btn-danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); padding: 4px 8px; font-size: 0.75rem; width: auto; }
-
-  .file-label {
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    border: 2px dashed var(--border); border-radius: 8px; padding: 20px; text-align: center;
-    cursor: pointer; background: rgba(255,255,255,0.02);
-  }
-  .file-label:hover { border-color: var(--accent); }
-  #previewImg { max-width: 100%; max-height: 200px; border-radius: 6px; margin-top: 10px; display: none; object-fit: contain; }
-
-  .svg-container {
-    width: 100%; height: 320px; background: #0d1117; border: 1px solid var(--border);
-    border-radius: 6px; overflow: hidden; position: relative; touch-action: none;
-  }
-  svg { width: 100%; height: 100%; }
-  .legend { display: flex; gap: 12px; font-size: 0.75rem; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
-  .legend span { display: inline-flex; align-items: center; gap: 4px; }
-  .dot { width: 10px; height: 3px; display: inline-block; }
-
-  .hole-item {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-    padding: 10px; margin-bottom: 8px; position: relative;
-  }
-  .hole-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85rem; font-weight: bold; }
-
-  .ai-note-box {
-    margin-top: 10px; background: #0d1117; border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px 10px; font-size: 0.78rem; color: var(--muted);
-    white-space: pre-wrap; display: none;
-  }
-
-  #statusMsg { font-size: 0.85rem; margin-top: 8px; color: var(--warn); min-height: 1.2em; white-space: pre-wrap; }
-  textarea#gcodeOutput { font-family: monospace; font-size: 0.8rem; height: 180px; white-space: pre; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapCAM Proto v0.4.4</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 6px; }
+    h2 {
+      font-size: 1.05rem;
+      margin: 0 0 12px;
+      padding-left: 10px;
+      border-left: 4px solid var(--accent);
+    }
+    label { display: block; font-size: 0.88rem; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea, button {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    button {
+      background: var(--accent);
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .preview-wrap {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      justify-content: center;
+    }
+    canvas { max-width: 100%; height: auto; background: #090d16; border-radius: 8px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
+    .notes {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      white-space: pre-wrap;
+      font-size: 0.9rem;
+    }
+    .status { font-size: 0.88rem; margin-top: 8px; color: var(--ok); }
+    .warn { color: var(--warn); }
+    .row-actions { display: flex; gap: 10px; margin-top: 10px; }
+    .row-actions button { flex: 1; }
+  </style>
 </head>
 <body>
-
-<h1>⚡ SnapCAM <span class="badge">PROTO v0.4.3</span></h1>
-
-<!-- 1. API設定 -->
-<div class="card">
-  <div class="card-title">1. AIエンジン設定（プロトタイプ用）</div>
-  <label for="apiKey">Gemini APIキー（ブラウザ内のみに保存されます）</label>
-  <div style="display: flex; gap: 8px; margin-bottom: 10px;">
-    <input type="password" id="apiKey" placeholder="APIキーを入力">
-    <button class="btn btn-outline" style="width: 80px;" onclick="saveApiKey()">保存</button>
-  </div>
-  <label for="modelSelect">使用モデル（読み取り精度・速度の切り替え）</label>
-  <select id="modelSelect" onchange="saveModelPref()">
-    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（高速・軽量）</option>
-    <option value="gemini-3.8-flash">gemini-3.8-flash（高精度・推奨）</option>
-  </select>
-</div>
-
-<!-- 2. 図面撮影・アップロード -->
-<div class="card">
-  <div class="card-title">2. 手書きメモ撮影 / 画像選択</div>
-  <label class="file-label" for="imageInput">
-    <span style="font-size: 1.5rem;">📷</span>
-    <span style="font-weight: bold; margin-top: 4px;">タップして図面を撮影・選択</span>
-    <span style="font-size: 0.75rem; color: var(--muted);">自動リサイズ圧縮(1024px)して解析します</span>
-  </label>
-  <input type="file" id="imageInput" accept="image/*" capture="environment" style="display:none;" onchange="handleImageSelect(event)">
-  <div style="text-align: center;">
-    <img id="previewImg" alt="図面プレビュー">
-  </div>
-  <button id="analyzeBtn" class="btn" style="margin-top: 12px;" onclick="analyzeDrawing()" disabled>
-    ✨ AIで寸法・穴位置を抽出する
-  </button>
-  <div id="statusMsg"></div>
-  <div id="aiNoteBox" class="ai-note-box"></div>
-</div>
-
-<!-- 3. 2Dプレビュー ＆ 寸法微修正 -->
-<div class="card">
-  <div class="card-title">3. 仕上がり・ツールパス確認 ＆ 数値修正</div>
-
-  <div class="svg-container">
-    <svg id="cadSvg" viewBox="-20 -20 240 240" preserveAspectRatio="xMidYMid meet"></svg>
-  </div>
-  <div class="legend">
-    <span><i class="dot" style="background:#58a6ff;"></i>設計寸法</span>
-    <span><i class="dot" style="background:#3fb950;"></i>切断パス(カーフ補正済)</span>
-    <span><i class="dot" style="background:#f85149; border-top:1px dashed #f85149;"></i>早送り移動(G0)</span>
-    <span><i class="dot" style="background:#d29922;"></i>原点(0,0)</span>
-  </div>
-
-  <!-- 外形パラメータ -->
-  <div style="margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);">
-    <label style="color:#fff; font-weight:bold;">■ 外形形状（原点＝左下 0,0）</label>
-    <div class="grid-3" style="margin-top: 6px;">
-      <div>
-        <label>形状タイプ</label>
-        <select id="outerType" onchange="updateFromUI()">
-          <option value="rect">長方形・正方形</option>
-          <option value="circle">真円（フランジ等）</option>
-          <option value="polygon">多角形・段差外形</option>
-        </select>
-      </div>
-      <div id="outerWGroup">
-        <label>幅 W (mm)</label>
-        <input type="number" id="outerW" value="150" step="0.5" oninput="updateFromUI()">
-      </div>
-      <div id="outerHGroup">
-        <label>高さ H (mm)</label>
-        <input type="number" id="outerH" value="100" step="0.5" oninput="updateFromUI()">
-      </div>
-      <div id="outerDGroup" style="display:none;">
-        <label>外径 D (mm)</label>
-        <input type="number" id="outerD" value="150" step="0.5" oninput="updateFromUI()">
+  <div class="container">
+    <div class="card">
+      <h1>SnapCAM Proto v0.4.4</h1>
+      <div style="color: var(--muted); font-size: 0.88rem;">
+        手書きスケッチ・正式図面 → 外形正規化＆コーナーR反映 → カーフ補正付きGコード生成
       </div>
     </div>
 
-    <!-- 多角形頂点リスト（X,Y座標 mm） -->
-    <div id="polyGroup" style="display:none; margin-top: 10px;">
-      <label>頂点座標 (X,Y mm) — (0,0)から輪郭に沿った各頂点</label>
-      <textarea id="polyPointsInput" rows="4" style="font-family: monospace; font-size: 0.85rem;" oninput="updatePolyFromText()"></textarea>
-    </div>
-  </div>
-
-  <!-- 内穴リスト -->
-  <div style="margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <label style="color:#fff; font-weight:bold; margin:0;">■ 内穴リスト（先に切断されます）</label>
-      <button class="btn btn-outline" style="width:auto; padding:4px 10px;" onclick="addHole()">＋ 穴を追加</button>
-    </div>
-    <div id="holesContainer"></div>
-  </div>
-</div>
-
-<!-- 4. 加工条件 ＆ Gコード出力 -->
-<div class="card">
-  <div class="card-title">4. 加工条件 ＆ Gコード出力（FluidNC / GRBL）</div>
-  <div class="grid-3">
-    <div>
-      <label>カーフ幅 (mm)</label>
-      <input type="number" id="kerfWidth" value="1.2" step="0.1" oninput="updateFromUI()">
-    </div>
-    <div>
-      <label>切断速度 (mm/min)</label>
-      <input type="number" id="feedRate" value="1800" step="100">
-    </div>
-    <div>
-      <label>ピアス待機 (秒)</label>
-      <input type="number" id="pierceDelay" value="0.5" step="0.1">
-    </div>
-  </div>
-
-  <button class="btn btn-success" style="margin-top: 12px;" onclick="generateGCode()">
-    ⚙️ Gコードを生成する
-  </button>
-
-  <div style="margin-top: 12px;">
-    <label>生成されたGコードプレビュー</label>
-    <textarea id="gcodeOutput" readonly placeholder="ここにGコードが生成されます..."></textarea>
-    <div class="grid-2" style="margin-top: 8px;">
-      <button class="btn btn-outline" onclick="copyGCode()">📋 コピー</button>
-      <button class="btn" onclick="downloadGCode()">💾 .nc ダウンロード</button>
-    </div>
-  </div>
-</div>
-
-<script>
-let partData = {
-  outer: {
-    type: 'rect',
-    width: 150,
-    height: 100,
-    diameter: 150,
-    points: [
-      { x: 0, y: 0 },
-      { x: 0, y: 120 },
-      { x: 65, y: 120 },
-      { x: 65, y: 50 },
-      { x: 105, y: 50 },
-      { x: 105, y: 80 },
-      { x: 135, y: 80 },
-      { x: 135, y: 0 }
-    ]
-  },
-  holes: []
-};
-
-let resizedBase64Image = null;
-
-window.onload = () => {
-  const savedKey = localStorage.getItem('gemini_api_key');
-  if (savedKey) document.getElementById('apiKey').value = savedKey;
-
-  const savedModel = localStorage.getItem('gemini_model_pref');
-  if (savedModel) {
-    const sel = document.getElementById('modelSelect');
-    if ([...sel.options].some(o => o.value === savedModel)) {
-      sel.value = savedModel;
-    }
-  }
-
-  syncDataToUI();
-  renderPreview();
-};
-
-function saveApiKey() {
-  const key = document.getElementById('apiKey').value.trim();
-  localStorage.setItem('gemini_api_key', key);
-  alert('APIキーをブラウザに保存しました。');
-}
-
-function saveModelPref() {
-  const model = document.getElementById('modelSelect').value;
-  localStorage.setItem('gemini_model_pref', model);
-}
-
-function handleImageSelect(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const img = new Image();
-    img.onload = () => {
-      const MAX_SIZE = 1024;
-      let width = img.width;
-      let height = img.height;
-
-      if (width > height && width > MAX_SIZE) {
-        height *= MAX_SIZE / width;
-        width = MAX_SIZE;
-      } else if (height > MAX_SIZE) {
-        width *= MAX_SIZE / height;
-        height = MAX_SIZE;
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
-
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      resizedBase64Image = dataUrl.split(',')[1];
-
-      const preview = document.getElementById('previewImg');
-      preview.src = dataUrl;
-      preview.style.display = 'inline-block';
-      document.getElementById('analyzeBtn').disabled = false;
-      setStatus(`画像を最適化しました (${Math.round(width)}x${Math.round(height)}px)`, '#3fb950');
-    };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
-}
-
-function setStatus(msg, color = '#d29922') {
-  const el = document.getElementById('statusMsg');
-  el.textContent = msg;
-  el.style.color = color;
-}
-
-function setAiNote(noteText) {
-  const box = document.getElementById('aiNoteBox');
-  if (noteText && noteText.trim()) {
-    box.textContent = '【AIの読み取りメモ】\n' + noteText.trim();
-    box.style.display = 'block';
-  } else {
-    box.textContent = '';
-    box.style.display = 'none';
-  }
-}
-
-function segmentsToPoints(segments) {
-  const pts = [{ x: 0, y: 0 }];
-  let x = 0, y = 0;
-
-  for (const seg of segments) {
-    const dir = String(seg.dir || '').toLowerCase().trim();
-    const len = Number(seg.length);
-    const hasAngle = seg.angle !== undefined && seg.angle !== null && seg.angle !== '' && !Number.isNaN(Number(seg.angle));
-    const deg = hasAngle ? Number(seg.angle) : null;
-
-    // dx, dy が直接指定されている場合
-    if (seg.dx !== undefined && seg.dy !== undefined && !Number.isNaN(Number(seg.dx)) && !Number.isNaN(Number(seg.dy))) {
-      x += Number(seg.dx);
-      y += Number(seg.dy);
-      pts.push({ x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) });
-      continue;
-    }
-
-    if (!(len > 0)) continue;
-
-    // 角度指定がある斜め辺の処理
-    if (deg !== null) {
-      // dir に 'up-right' / 'ne' / 'up-left' / 'nw' / 'down-right' / 'se' / 'down-left' / 'sw' / 'diag' 等が来た場合
-      // deg は水平基準(0度=右向き, 90度=上向き)を基本としつつ、象限指定があれば符号を調整
-      const rad = (deg * Math.PI) / 180;
-      let dx = len * Math.cos(rad);
-      let dy = len * Math.sin(rad);
-
-      if (dir.includes('left') || dir === 'nw' || dir === 'sw') {
-        dx = -Math.abs(dx);
-      } else if (dir.includes('right') || dir === 'ne' || dir === 'se') {
-        dx = Math.abs(dx);
-      }
-
-      if (dir.includes('down') || dir === 'sw' || dir === 'se') {
-        dy = -Math.abs(dy);
-      } else if (dir.includes('up') || dir === 'nw' || dir === 'ne') {
-        dy = Math.abs(dy);
-      }
-
-      x += dx;
-      y += dy;
-      pts.push({ x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) });
-      continue;
-    }
-
-    // 通常の直交セグメント
-    if (dir === 'right' || dir === '+x' || dir === 'e') x += len;
-    else if (dir === 'left' || dir === '-x' || dir === 'w') x -= len;
-    else if (dir === 'up' || dir === '+y' || dir === 'n') y += len;
-    else if (dir === 'down' || dir === '-y' || dir === 's') y -= len;
-
-    pts.push({ x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) });
-  }
-
-  if (pts.length > 3) {
-    const last = pts[pts.length - 1];
-    if (Math.hypot(last.x, last.y) < 1.0) pts.pop();
-  }
-  return pts;
-}
-
-async function callGeminiWithRetry(apiKey, modelName, payload) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (response.ok) {
-      return await response.json();
-    }
-    const errData = await response.json().catch(() => ({}));
-    const msg = errData.error?.message || `HTTP Error ${response.status}`;
-    const isHighDemand = /high demand|temporarily unavailable|overloaded|503/i.test(msg);
-    if (isHighDemand && attempt === 0) {
-      setStatus(`⏳ サーバー混雑のため2秒後に再試行中...`, '#d29922');
-      await new Promise(r => setTimeout(r, 2000));
-      continue;
-    }
-    throw new Error(msg);
-  }
-}
-
-async function analyzeDrawing() {
-  const apiKey = document.getElementById('apiKey').value.trim();
-  const modelName = document.getElementById('modelSelect').value;
-  if (!apiKey) {
-    alert('先にGemini APIキーを入力・保存してください。');
-    return;
-  }
-  if (!resizedBase64Image) return;
-
-  const btn = document.getElementById('analyzeBtn');
-  btn.disabled = true;
-  setAiNote('');
-  setStatus(`⏳ ${modelName} で図面を解析中...`, '#d29922');
-
-  const prompt = `
-あなたはCNCプラズマ・レーザー加工機の熟練CAMオペレーターです。
-添付された手書きスケッチ画像を読み取り、以下の「記入ルール」に従って寸法・形状・穴・角度・フィレットを整理してからJSON形式で出力してください。
-
-【手書き記入ルール】
-1. 記号なしの数字はすべてミリメートル(mm)単位の寸法値（辺の長さ・段差など）です。
-2. 丸穴の直径は頭に「Φ」が付きます（例: Φ10）。
-3. 穴の横位置は頭に「x」が付きます（例: x45）。一番左端の出っ張り（最小X位置）から穴中心までの水平距離(mm)を表します。
-4. 穴の縦位置は頭に「y」が付きます（例: y30）。穴の直下の底辺（または基準となる下側水平線）から穴中心までの垂直距離(mm)を表します。
-5. 角度は頭に「∠」が付きます（例: ∠40）。「∠」が付いていない角はすべて直角(90度)として扱ってください。
-6. 角の近くに「R」＋数字（例: R5）があれば、その角のフィレット半径(mm)です。
-7. 欄外に「全R」＋数字（例: 全R3）があれば、すべての角にその半径のフィレットを適用します。
-
-【厳守事項】
-- 図面に書かれていない勝手な足し算・引き算で数値を捏造しないでください。
-- 原点(0,0)を左下とし、原則としてX >= 0、Y >= 0 の第1象限に収まるように輪郭を組み立ててください（勝手なマイナス座標を作らないこと）。
-- ステンシルや整った文字・手書き文字のどちらであっても、見えた数字・記号を素直に読み取ってください。
-- 斜め辺や角度「∠」がある場合は、どの方向（例: "up-right", "up-left", "down-right", "down-left"）へ進む辺か、水平基準の角度(angle, 度)や移動量(dx, dy)を "reading_notes" と "segments" に明記してください。
-
-【推論の手順】
-1. まず "reading_notes" に、読み取った数字・Φ・x・y・∠・R・全Rと、それらがどの辺・角・穴に対応しているかをメモ書きしてください。
-2. 左下角 (0, 0) からスタートし、外周輪郭に沿って順番にたどる各辺を "segments" に組み立ててください。
-   - 水平・垂直辺: "dir": "up" | "down" | "left" | "right", "length": 数値
-   - 斜め辺: "dir": "up-right" | "up-left" | "down-right" | "down-left", "length": 数値, "angle": 水平基準の角度(度、例: 40)
-3. 丸穴があれば "holes" に中心座標(x, y)を (0,0) 基準、直径 d を mm で入れてください（x指定は最左端基準のX、y指定は穴直下の底辺基準のYとして解釈）。
-4. フィレットや全Rの情報があれば "fillets" にまとめてください。
-
-【出力JSONスキーマ】
-{
-  "reading_notes": "読み取りメモ",
-  "outer": {
-    "type": "rect" | "circle" | "polygon",
-    "width": 数値,
-    "height": 数値,
-    "diameter": 数値,
-    "segments": [
-      { "dir": "up" | "down" | "left" | "right" | "up-right" | "up-left" | "down-right" | "down-left", "length": 数値, "angle": 数値またはnull }
-    ]
-  },
-  "holes": [
-    {
-      "type": "circle" | "rect",
-      "x": 数値,
-      "y": 数値,
-      "d": 数値,
-      "w": 数値,
-      "h": 数値
-    }
-  ],
-  "fillets": {
-    "all_r": 数値またはnull,
-    "notes": "角Rのメモ"
-  }
-}
-`;
-
-  try {
-    const payload = {
-      contents: [{
-        parts: [
-          { text: prompt },
-          { inline_data: { mime_type: 'image/jpeg', data: resizedBase64Image } }
-        ]
-      }],
-      generationConfig: {
-        response_mime_type: "application/json",
-        temperature: 0.0
-      }
-    };
-
-    const result = await callGeminiWithRetry(apiKey, modelName, payload);
-    const jsonText = result.candidates[0].content.parts[0].text;
-    const parsed = JSON.parse(jsonText);
-
-    const filletNote = parsed.fillets?.notes
-      ? `\n[R/全R情報] all_r=${parsed.fillets.all_r ?? 'なし'} / ${parsed.fillets.notes}`
-      : (parsed.fillets?.all_r ? `\n[全R] R${parsed.fillets.all_r}` : '');
-
-    setAiNote((parsed.reading_notes || '') + filletNote);
-
-    let oType = ['rect', 'circle', 'polygon'].includes(parsed.outer?.type) ? parsed.outer.type : 'rect';
-    let pts = partData.outer.points;
-
-    if (Array.isArray(parsed.outer?.segments) && parsed.outer.segments.length >= 3) {
-      const builtPts = segmentsToPoints(parsed.outer.segments);
-      if (builtPts.length >= 3) {
-        pts = builtPts;
-        oType = 'polygon';
-      }
-    }
-
-    partData.outer = {
-      type: oType,
-      width: Number(parsed.outer?.width) || 100,
-      height: Number(parsed.outer?.height) || 100,
-      diameter: Number(parsed.outer?.diameter) || 100,
-      points: pts
-    };
-
-    partData.holes = (parsed.holes || []).map(h => ({
-      type: h.type === 'rect' ? 'rect' : 'circle',
-      x: Number(h.x) || 0,
-      y: Number(h.y) || 0,
-      d: Number(h.d) || 10,
-      w: Number(h.w) || 20,
-      h: Number(h.h) || 20
-    }));
-
-    syncDataToUI();
-    renderPreview();
-    setStatus(`✅ 解析完了（${modelName}）！読み取りメモとプレビューを確認してください。`, '#3fb950');
-  } catch (err) {
-    console.error(err);
-    setStatus('❌ 解析エラー: ' + err.message, '#f85149');
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function formatPoints(pts) {
-  return pts.map(p => `${p.x},${p.y}`).join('\n');
-}
-
-function parsePoints(text) {
-  return text
-    .split(/[\n;]+/)
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map(line => {
-      const [x, y] = line.split(/[,\s]+/).map(Number);
-      return { x: isNaN(x) ? 0 : x, y: isNaN(y) ? 0 : y };
-    });
-}
-
-function syncDataToUI() {
-  document.getElementById('outerType').value = partData.outer.type;
-  document.getElementById('outerW').value = partData.outer.width;
-  document.getElementById('outerH').value = partData.outer.height;
-  document.getElementById('outerD').value = partData.outer.diameter;
-  document.getElementById('polyPointsInput').value = formatPoints(partData.outer.points);
-  toggleOuterFields();
-
-  const container = document.getElementById('holesContainer');
-  container.innerHTML = '';
-
-  partData.holes.forEach((hole, idx) => {
-    const div = document.createElement('div');
-    div.className = 'hole-item';
-    div.innerHTML = `
-      <div class="hole-header">
-        <span>穴 #${idx + 1}</span>
-        <button class="btn btn-danger" onclick="removeHole(${idx})">削除</button>
-      </div>
-      <div class="grid-3" style="margin-bottom:6px;">
+    <div class="card">
+      <h2>1. API設定</h2>
+      <div class="grid-2">
         <div>
-          <label>種類</label>
-          <select onchange="updateHole(${idx}, 'type', this.value)">
-            <option value="circle" ${hole.type === 'circle' ? 'selected' : ''}>丸穴 (Φ)</option>
-            <option value="rect" ${hole.type === 'rect' ? 'selected' : ''}>角穴 (□)</option>
+          <label for="apiKey">Gemini API Key（ブラウザ保存）</label>
+          <input id="apiKey" type="password" placeholder="AIza..." />
+        </div>
+        <div>
+          <label for="modelSelect">モデル</label>
+          <select id="modelSelect">
+            <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          </select>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button id="saveKeyBtn" class="secondary" type="button">設定を保存</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. 図面撮影・読み込み ＆ AI解析</h2>
+      <input id="imageInput" type="file" accept="image/*" capture="environment" />
+      <div id="imgPreviewBox" style="margin-top: 12px; display: none;">
+        <img id="imgPreview" alt="図面プレビュー" style="max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border);" />
+      </div>
+      <div class="row-actions">
+        <button id="analyzeBtn" type="button">✨ AIで寸法・穴位置・Rを抽出する</button>
+      </div>
+      <div id="statusMsg" class="status"></div>
+      <div style="margin-top: 12px;">
+        <label>【AIの読み取りメモ】</label>
+        <div id="readingNotes" class="notes">まだ解析されていません。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. 仕上がり・ツールパス確認 ＆ 数値修正</h2>
+      <div class="preview-wrap">
+        <canvas id="pathCanvas" width="520" height="420"></canvas>
+      </div>
+      <div class="legend">
+        <span>🟦 設計寸法（正規化・R反映後）</span>
+        <span>🟩 切断パス（カーフ補正済）</span>
+        <span>🟥 早送り移動（G0）</span>
+        <span>🟨 原点（0,0）</span>
+      </div>
+
+      <div class="grid-3" style="margin-top: 14px;">
+        <div>
+          <label for="shapeType">形状タイプ</label>
+          <select id="shapeType">
+            <option value="polygon" selected>多角形</option>
+            <option value="rect">長方形</option>
+            <option value="circle">真円</option>
           </select>
         </div>
         <div>
-          <label>中心 X (mm)</label>
-          <input type="number" value="${hole.x}" step="0.5" oninput="updateHole(${idx}, 'x', this.value)">
+          <label for="allCornerR">全角共通R（mm / 任意）</label>
+          <input id="allCornerR" type="number" step="0.1" min="0" value="0" />
         </div>
         <div>
-          <label>中心 Y (mm)</label>
-          <input type="number" value="${hole.y}" step="0.5" oninput="updateHole(${idx}, 'y', this.value)">
+          <label for="autoNormalize">原点正規化（最左・最下を0,0）</label>
+          <select id="autoNormalize">
+            <option value="true" selected>ON（推奨：X/Y負値防止）</option>
+            <option value="false">OFF（入力座標のまま）</option>
+          </select>
         </div>
       </div>
-      <div class="grid-2">
-        ${hole.type === 'circle' ? `
-          <div>
-            <label>直径 Φ (mm)</label>
-            <input type="number" value="${hole.d}" step="0.5" oninput="updateHole(${idx}, 'd', this.value)">
-          </div>
-        ` : `
-          <div>
-            <label>穴幅 W (mm)</label>
-            <input type="number" value="${hole.w}" step="0.5" oninput="updateHole(${idx}, 'w', this.value)">
-          </div>
-          <div>
-            <label>穴高さ H (mm)</label>
-            <input type="number" value="${hole.h}" step="0.5" oninput="updateHole(${idx}, 'h', this.value)">
-          </div>
-        `}
+
+      <div id="rectInputs" class="grid-2" style="margin-top: 12px; display: none;">
+        <div>
+          <label for="rectW">幅 W (mm)</label>
+          <input id="rectW" type="number" step="0.1" value="100" />
+        </div>
+        <div>
+          <label for="rectH">高さ H (mm)</label>
+          <input id="rectH" type="number" step="0.1" value="80" />
+        </div>
       </div>
-    `;
-    container.appendChild(div);
-  });
-}
 
-function toggleOuterFields() {
-  const t = document.getElementById('outerType').value;
-  document.getElementById('outerWGroup').style.display = t === 'rect' ? 'block' : 'none';
-  document.getElementById('outerHGroup').style.display = t === 'rect' ? 'block' : 'none';
-  document.getElementById('outerDGroup').style.display = t === 'circle' ? 'block' : 'none';
-  document.getElementById('polyGroup').style.display = t === 'polygon' ? 'block' : 'none';
-}
+      <div id="circleInputs" class="grid-2" style="margin-top: 12px; display: none;">
+        <div>
+          <label for="circleD">直径 Φ (mm)</label>
+          <input id="circleD" type="number" step="0.1" value="80" />
+        </div>
+      </div>
 
-function updateFromUI() {
-  toggleOuterFields();
-  partData.outer.type = document.getElementById('outerType').value;
-  partData.outer.width = parseFloat(document.getElementById('outerW').value) || 10;
-  partData.outer.height = parseFloat(document.getElementById('outerH').value) || 10;
-  partData.outer.diameter = parseFloat(document.getElementById('outerD').value) || 10;
-  renderPreview();
-}
+      <div id="polygonInputs" style="margin-top: 12px;">
+        <label for="pointsText">頂点座標（X,Y mm）— 輪郭に沿った各頂点</label>
+        <textarea id="pointsText">0,0
+0,10
+-20,10
+-20,30
+-5,30
+-5,80
+45,80
+45,65
+80,65
+80,20
+55,20
+55,40
+25,40
+25,0</textarea>
+        <label for="cornerRText" style="margin-top: 10px;">頂点ごとのコーナーR（任意：行番号に対応したR値、未指定は0）</label>
+        <textarea id="cornerRText" style="min-height: 76px;" placeholder="例:&#10;0&#10;0&#10;0&#10;0&#10;0&#10;10"></textarea>
+      </div>
 
-function updatePolyFromText() {
-  const pts = parsePoints(document.getElementById('polyPointsInput').value);
-  if (pts.length >= 3) {
-    partData.outer.points = pts;
-    renderPreview();
-  }
-}
+      <div style="margin-top: 12px;">
+        <label for="holesText">穴リスト（JSON配列: [{"type":"circle","cx":10,"cy":60,"d":7}]）— cxは最左端基準</label>
+        <textarea id="holesText" style="min-height: 76px;">[{"type":"circle","cx":30,"cy":60,"d":7}]</textarea>
+      </div>
+    </div>
 
-function updateHole(idx, key, val) {
-  if (key === 'type') {
-    partData.holes[idx].type = val;
-    syncDataToUI();
-  } else {
-    partData.holes[idx][key] = parseFloat(val) || 0;
-  }
-  renderPreview();
-}
+    <div class="card">
+      <h2>4. 加工条件 ＆ Gコード出力</h2>
+      <div class="grid-3">
+        <div>
+          <label for="kerfWidth">カーフ幅 (mm)</label>
+          <input id="kerfWidth" type="number" step="0.05" value="1.2" />
+        </div>
+        <div>
+          <label for="feedRate">送り速度 F (mm/min)</label>
+          <input id="feedRate" type="number" step="50" value="1800" />
+        </div>
+        <div>
+          <label for="pierceDelay">ピアス待機 P (sec)</label>
+          <input id="pierceDelay" type="number" step="0.05" value="0.5" />
+        </div>
+      </div>
+      <div class="row-actions">
+        <button id="genGcodeBtn" type="button">⚙️ Gコードを生成する</button>
+        <button id="copyGcodeBtn" class="secondary" type="button">コピー</button>
+      </div>
+      <div style="margin-top: 12px;">
+        <label for="gcodeOutput">生成Gコード</label>
+        <textarea id="gcodeOutput" readonly placeholder="ここにGコードが出力されます"></textarea>
+      </div>
+    </div>
+  </div>
 
-function addHole() {
-  partData.holes.push({ type: 'circle', x: 30, y: 30, d: 10, w: 20, h: 20 });
-  syncDataToUI();
-  renderPreview();
-}
+  <script>
+    const state = {
+      imageBase64: null,
+      imageMime: "image/jpeg"
+    };
 
-function removeHole(idx) {
-  partData.holes.splice(idx, 1);
-  syncDataToUI();
-  renderPreview();
-}
+    const $ = (id) => document.getElementById(id);
 
-function getOffsetPolygon(pts, offset) {
-  const n = pts.length;
-  if (n < 3) return [];
+    // 初期設定復元
+    $("apiKey").value = localStorage.getItem("snapcam_api_key") || "";
+    const savedModel = localStorage.getItem("snapcam_model");
+    if (savedModel) $("modelSelect").value = savedModel;
 
-  let area2 = 0;
-  for (let i = 0; i < n; i++) {
-    const p1 = pts[i];
-    const p2 = pts[(i + 1) % n];
-    area2 += (p1.x * p2.y - p2.x * p1.y);
-  }
-  const sign = area2 >= 0 ? 1 : -1;
-
-  const shiftedEdges = [];
-  for (let i = 0; i < n; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % n];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = sign * (dy / len);
-    const ny = sign * (-dx / len);
-
-    shiftedEdges.push({
-      p1: { x: a.x + nx * offset, y: a.y + ny * offset },
-      p2: { x: b.x + nx * offset, y: b.y + ny * offset }
+    $("saveKeyBtn").addEventListener("click", () => {
+      localStorage.setItem("snapcam_api_key", $("apiKey").value.trim());
+      localStorage.setItem("snapcam_model", $("modelSelect").value);
+      $("statusMsg").textContent = "✅ API設定を保存しました。";
     });
-  }
 
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const e1 = shiftedEdges[(i - 1 + n) % n];
-    const e2 = shiftedEdges[i];
+    // 画像読み込み
+    $("imageInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      state.imageMime = file.type || "image/jpeg";
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result);
+        $("imgPreview").src = result;
+        $("imgPreviewBox").style.display = "block";
+        state.imageBase64 = result.split(",")[1];
+      };
+      reader.readAsDataURL(file);
+    });
 
-    const x1 = e1.p1.x, y1 = e1.p1.y, x2 = e1.p2.x, y2 = e1.p2.y;
-    const x3 = e2.p1.x, y3 = e2.p1.y, x4 = e2.p2.x, y4 = e2.p2.y;
-
-    const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
-    if (Math.abs(denom) < 1e-6) {
-      out.push({ x: Number(e2.p1.x.toFixed(3)), y: Number(e2.p1.y.toFixed(3)) });
-    } else {
-      const px = ((x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)) / denom;
-      const py = ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / denom;
-      out.push({ x: Number(px.toFixed(3)), y: Number(py.toFixed(3)) });
+    function parsePoints(text) {
+      return text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const parts = line.split(/[,\s]+/).map(Number);
+          return { x: Number.isFinite(parts[0]) ? parts[0] : 0, y: Number.isFinite(parts[1]) ? parts[1] : 0 };
+        });
     }
-  }
-  return out;
-}
 
-function getBounds() {
-  if (partData.outer.type === 'circle') {
-    return { maxW: partData.outer.diameter, maxH: partData.outer.diameter };
-  }
-  if (partData.outer.type === 'polygon' && partData.outer.points.length >= 3) {
-    const maxW = Math.max(...partData.outer.points.map(p => p.x), 10);
-    const maxH = Math.max(...partData.outer.points.map(p => p.y), 10);
-    return { maxW, maxH };
-  }
-  return { maxW: partData.outer.width, maxH: partData.outer.height };
-}
-
-function renderPreview() {
-  const svg = document.getElementById('cadSvg');
-  const kerf = parseFloat(document.getElementById('kerfWidth').value) || 0;
-  const halfKerf = kerf / 2;
-
-  const { maxW, maxH } = getBounds();
-  const pad = Math.max(maxW, maxH) * 0.15 + 10;
-
-  svg.setAttribute('viewBox', `${-pad} ${-maxH - pad} ${maxW + pad * 2} ${maxH + pad * 2}`);
-
-  let html = `<g transform="scale(1, -1)">`;
-
-  const gridStep = Math.max(maxW, maxH) > 300 ? 50 : 10;
-  for (let x = 0; x <= maxW + pad; x += gridStep) {
-    html += `<line x1="${x}" y1="0" x2="${x}" y2="${maxH + pad}" stroke="#1f242c" stroke-width="0.5"/>`;
-  }
-  for (let y = 0; y <= maxH + pad; y += gridStep) {
-    html += `<line x1="0" y1="${y}" x2="${maxW + pad}" y2="${y}" stroke="#1f242c" stroke-width="0.5"/>`;
-  }
-
-  let curX = 0, curY = 0;
-  let rapidLines = '';
-
-  partData.holes.forEach(h => {
-    if (h.type === 'circle') {
-      const rDesign = h.d / 2;
-      const rCut = Math.max(0.1, rDesign - halfKerf);
-      const startX = h.x + rCut;
-      const startY = h.y;
-
-      rapidLines += `<line x1="${curX}" y1="${curY}" x2="${startX}" y2="${startY}" stroke="#f85149" stroke-width="0.8" stroke-dasharray="2,2"/>`;
-      curX = startX; curY = startY;
-
-      html += `<circle cx="${h.x}" cy="${h.y}" r="${rDesign}" fill="none" stroke="#58a6ff" stroke-width="0.6" stroke-dasharray="1.5,1.5"/>`;
-      html += `<circle cx="${h.x}" cy="${h.y}" r="${rCut}" fill="none" stroke="#3fb950" stroke-width="1.0"/>`;
-    } else {
-      const wCut = Math.max(0.2, h.w - kerf);
-      const hCut = Math.max(0.2, h.h - kerf);
-      const x0 = h.x - wCut / 2;
-      const y0 = h.y - hCut / 2;
-
-      rapidLines += `<line x1="${curX}" y1="${curY}" x2="${x0}" y2="${y0}" stroke="#f85149" stroke-width="0.8" stroke-dasharray="2,2"/>`;
-      curX = x0; curY = y0;
-
-      html += `<rect x="${h.x - h.w/2}" y="${h.y - h.h/2}" width="${h.w}" height="${h.h}" fill="none" stroke="#58a6ff" stroke-width="0.6" stroke-dasharray="1.5,1.5"/>`;
-      html += `<rect x="${x0}" y="${y0}" width="${wCut}" height="${hCut}" fill="none" stroke="#3fb950" stroke-width="1.0"/>`;
+    function parseCornerRList(text, count) {
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim());
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const val = parseFloat(lines[i] ?? "0");
+        out.push(Number.isFinite(val) && val > 0 ? val : 0);
+      }
+      return out;
     }
-  });
 
-  if (partData.outer.type === 'circle') {
-    const rDesign = partData.outer.diameter / 2;
-    const rCut = rDesign + halfKerf;
-    const cx = rDesign, cy = rDesign;
-    const startX = cx + rCut, startY = cy;
-
-    rapidLines += `<line x1="${curX}" y1="${curY}" x2="${startX}" y2="${startY}" stroke="#f85149" stroke-width="0.8" stroke-dasharray="2,2"/>`;
-    curX = startX; curY = startY;
-
-    html += `<circle cx="${cx}" cy="${cy}" r="${rDesign}" fill="none" stroke="#58a6ff" stroke-width="0.6" stroke-dasharray="1.5,1.5"/>`;
-    html += `<circle cx="${cx}" cy="${cy}" r="${rCut}" fill="none" stroke="#3fb950" stroke-width="1.2"/>`;
-  } else if (partData.outer.type === 'polygon' && partData.outer.points.length >= 3) {
-    const pts = partData.outer.points;
-    const cutPts = getOffsetPolygon(pts, halfKerf);
-
-    const dStr = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ') + ' Z';
-    const cutStr = cutPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ') + ' Z';
-
-    rapidLines += `<line x1="${curX}" y1="${curY}" x2="${cutPts[0].x}" y2="${cutPts[0].y}" stroke="#f85149" stroke-width="0.8" stroke-dasharray="2,2"/>`;
-    curX = cutPts[0].x; curY = cutPts[0].y;
-
-    html += `<path d="${dStr}" fill="none" stroke="#58a6ff" stroke-width="0.6" stroke-dasharray="1.5,1.5"/>`;
-    html += `<path d="${cutStr}" fill="none" stroke="#3fb950" stroke-width="1.2"/>`;
-  } else {
-    const wDesign = partData.outer.width;
-    const hDesign = partData.outer.height;
-    const x0 = -halfKerf;
-    const y0 = -halfKerf;
-    const wCut = wDesign + kerf;
-    const hCut = hDesign + kerf;
-
-    rapidLines += `<line x1="${curX}" y1="${curY}" x2="${x0}" y2="${y0}" stroke="#f85149" stroke-width="0.8" stroke-dasharray="2,2"/>`;
-    curX = x0; curY = y0;
-
-    html += `<rect x="0" y="0" width="${wDesign}" height="${hDesign}" fill="none" stroke="#58a6ff" stroke-width="0.6" stroke-dasharray="1.5,1.5"/>`;
-    html += `<rect x="${x0}" y="${y0}" width="${wCut}" height="${hCut}" fill="none" stroke="#3fb950" stroke-width="1.2"/>`;
-  }
-
-  rapidLines += `<line x1="${curX}" y1="${curY}" x2="0" y2="0" stroke="#f85149" stroke-width="0.8" stroke-dasharray="2,2"/>`;
-
-  html += rapidLines;
-  html += `<circle cx="0" cy="0" r="2.5" fill="#d29922"/>`;
-  html += `</g>`;
-
-  svg.innerHTML = html;
-}
-
-function generateGCode() {
-  const kerf = parseFloat(document.getElementById('kerfWidth').value) || 0;
-  const halfKerf = kerf / 2;
-  const feed = parseInt(document.getElementById('feedRate').value) || 1500;
-  const pierce = parseFloat(document.getElementById('pierceDelay').value) || 0;
-
-  const lines = [];
-  lines.push(`; Generated by SnapCAM Proto v0.4.3`);
-  lines.push(`; Kerf: ${kerf}mm, Feed: ${feed}mm/min, Pierce: ${pierce}s`);
-  lines.push(`G21 ; Millimeter units`);
-  lines.push(`G90 ; Absolute positioning`);
-  lines.push(`M5  ; Torch OFF`);
-  lines.push(`G0 X0.000 Y0.000`);
-  lines.push(``);
-
-  const f = (n) => Number(n).toFixed(3);
-
-  const torchOn = () => {
-    lines.push(`M3 S1000 ; Torch ON`);
-    if (pierce > 0) lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
-  };
-  const torchOff = () => {
-    lines.push(`M5 ; Torch OFF`);
-  };
-
-  partData.holes.forEach((h, i) => {
-    lines.push(`; --- Hole #${i + 1} (${h.type}) ---`);
-    if (h.type === 'circle') {
-      const rCut = Math.max(0.1, (h.d / 2) - halfKerf);
-      const startX = h.x + rCut;
-      const startY = h.y;
-      lines.push(`G0 X${f(startX)} Y${f(startY)}`);
-      torchOn();
-      lines.push(`G2 X${f(startX)} Y${f(startY)} I${f(-rCut)} J0.000 F${feed}`);
-      torchOff();
-    } else {
-      const wCut = Math.max(0.2, h.w - kerf);
-      const hCut = Math.max(0.2, h.h - kerf);
-      const x0 = h.x - wCut / 2;
-      const y0 = h.y - hCut / 2;
-      const x1 = h.x + wCut / 2;
-      const y1 = h.y + hCut / 2;
-      lines.push(`G0 X${f(x0)} Y${f(y0)}`);
-      torchOn();
-      lines.push(`G1 X${f(x0)} Y${f(y1)} F${feed}`);
-      lines.push(`G1 X${f(x1)} Y${f(y1)}`);
-      lines.push(`G1 X${f(x1)} Y${f(y0)}`);
-      lines.push(`G1 X${f(x0)} Y${f(y0)}`);
-      torchOff();
+    function parseHoles(text) {
+      try {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+          .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
+          .map((h) => ({
+            type: "circle",
+            cx: Number(h.cx),
+            cy: Number(h.cy),
+            d: Number(h.d)
+          }));
+      } catch {
+        return [];
+      }
     }
-    lines.push(``);
-  });
 
-  lines.push(`; --- Outer Profile (${partData.outer.type}) ---`);
-  if (partData.outer.type === 'circle') {
-    const rDesign = partData.outer.diameter / 2;
-    const rCut = rDesign + halfKerf;
-    const cx = rDesign, cy = rDesign;
-    const startX = cx + rCut, startY = cy;
-    lines.push(`G0 X${f(startX)} Y${f(startY)}`);
-    torchOn();
-    lines.push(`G2 X${f(startX)} Y${f(startY)} I${f(-rCut)} J0.000 F${feed}`);
-    torchOff();
-  } else if (partData.outer.type === 'polygon' && partData.outer.points.length >= 3) {
-    const cutPts = getOffsetPolygon(partData.outer.points, halfKerf);
-    lines.push(`G0 X${f(cutPts[0].x)} Y${f(cutPts[0].y)}`);
-    torchOn();
-    for (let i = 1; i < cutPts.length; i++) {
-      lines.push(`G1 X${f(cutPts[i].x)} Y${f(cutPts[i].y)}${i === 1 ? ` F${feed}` : ''}`);
+    // 頂点配列にコーナーRを適用（多角形近似で円弧頂点へ展開）
+    function applyCornerRadii(points, cornerRs, defaultR) {
+      if (!Array.isArray(points) || points.length < 3) return points.slice();
+      const n = points.length;
+      const expanded = [];
+
+      for (let i = 0; i < n; i++) {
+        const prev = points[(i - 1 + n) % n];
+        const curr = points[i];
+        const next = points[(i + 1) % n];
+
+        const rInput = Math.max(cornerRs[i] || 0, defaultR || 0);
+        if (rInput <= 0) {
+          expanded.push({ x: curr.x, y: curr.y });
+          continue;
+        }
+
+        const v1x = prev.x - curr.x;
+        const v1y = prev.y - curr.y;
+        const v2x = next.x - curr.x;
+        const v2y = next.y - curr.y;
+
+        const len1 = Math.hypot(v1x, v1y);
+        const len2 = Math.hypot(v2x, v2y);
+        if (len1 < 1e-6 || len2 < 1e-6) {
+          expanded.push({ x: curr.x, y: curr.y });
+          continue;
+        }
+
+        const u1x = v1x / len1, u1y = v1y / len1;
+        const u2x = v2x / len2, u2y = v2y / len2;
+
+        const dot = Math.max(-1, Math.min(1, u1x * u2x + u1y * u2y));
+        const angle = Math.acos(dot);
+        if (angle < 1e-3 || Math.abs(Math.PI - angle) < 1e-3) {
+          expanded.push({ x: curr.x, y: curr.y });
+          continue;
+        }
+
+        const tanHalf = Math.tan(angle / 2);
+        const maxTrim = Math.min(len1, len2) * 0.45;
+        const rActual = Math.min(rInput, maxTrim * tanHalf);
+        const trimDist = rActual / tanHalf;
+
+        if (trimDist <= 1e-4 || rActual <= 1e-4) {
+          expanded.push({ x: curr.x, y: curr.y });
+          continue;
+        }
+
+        const p1 = { x: curr.x + u1x * trimDist, y: curr.y + u1y * trimDist };
+        const p2 = { x: curr.x + u2x * trimDist, y: curr.y + u2y * trimDist };
+
+        // 2等分方向で円弧中心を推定
+        const bx = u1x + u2x;
+        const by = u1y + u2y;
+        const bLen = Math.hypot(bx, by);
+        if (bLen < 1e-6) {
+          expanded.push({ x: curr.x, y: curr.y });
+          continue;
+        }
+        const distCenter = Math.hypot(trimDist, rActual);
+        const center = {
+          x: curr.x + (bx / bLen) * distCenter,
+          y: curr.y + (by / bLen) * distCenter
+        };
+
+        const a1 = Math.atan2(p1.y - center.y, p1.x - center.x);
+        const a2 = Math.atan2(p2.y - center.y, p2.x - center.x);
+
+        let delta = a2 - a1;
+        while (delta > Math.PI) delta -= Math.PI * 2;
+        while (delta < -Math.PI) delta += Math.PI * 2;
+
+        const steps = Math.max(4, Math.min(16, Math.ceil(Math.abs(delta) / (Math.PI / 12))));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const ang = a1 + delta * t;
+          expanded.push({
+            x: center.x + Math.cos(ang) * rActual,
+            y: center.y + Math.sin(ang) * rActual
+          });
+        }
+      }
+      return expanded;
     }
-    lines.push(`G1 X${f(cutPts[0].x)} Y${f(cutPts[0].y)}`);
-    torchOff();
-  } else {
-    const x0 = -halfKerf;
-    const y0 = -halfKerf;
-    const x1 = partData.outer.width + halfKerf;
-    const y1 = partData.outer.height + halfKerf;
-    lines.push(`G0 X${f(x0)} Y${f(y0)}`);
-    torchOn();
-    lines.push(`G1 X${f(x1)} Y${f(y0)} F${feed}`);
-    lines.push(`G1 X${f(x1)} Y${f(y1)}`);
-    lines.push(`G1 X${f(x0)} Y${f(y1)}`);
-    lines.push(`G1 X${f(x0)} Y${f(y0)}`);
-    torchOff();
-  }
 
-  lines.push(``);
-  lines.push(`; --- End of Job ---`);
-  lines.push(`G0 X0.000 Y0.000`);
-  lines.push(`M2 ; Program End`);
+    function getNormalizedModel() {
+      const shapeType = $("shapeType").value;
+      const defaultR = Math.max(0, parseFloat($("allCornerR").value) || 0);
+      const normalize = $("autoNormalize").value === "true";
+      const holesRaw = parseHoles($("holesText").value);
 
-  document.getElementById('gcodeOutput').value = lines.join('\n');
-}
+      let rawPoints = [];
+      if (shapeType === "rect") {
+        const w = Math.max(1, parseFloat($("rectW").value) || 100);
+        const h = Math.max(1, parseFloat($("rectH").value) || 80);
+        rawPoints = [
+          { x: 0, y: 0 },
+          { x: 0, y: h },
+          { x: w, y: h },
+          { x: w, y: 0 }
+        ];
+      } else if (shapeType === "circle") {
+        const d = Math.max(2, parseFloat($("circleD").value) || 80);
+        const r = d / 2;
+        const segs = 36;
+        for (let i = 0; i < segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          rawPoints.push({ x: r + Math.cos(a) * r, y: r + Math.sin(a) * r });
+        }
+      } else {
+        rawPoints = parsePoints($("pointsText").value);
+      }
 
-function copyGCode() {
-  const ta = document.getElementById('gcodeOutput');
-  if (!ta.value) return;
-  ta.select();
-  document.execCommand('copy');
-  alert('Gコードをクリップボードにコピーしました。');
-}
+      if (rawPoints.length < 3) {
+        return { points: rawPoints, holes: holesRaw, shiftX: 0, shiftY: 0 };
+      }
 
-function downloadGCode() {
-  const text = document.getElementById('gcodeOutput').value;
-  if (!text) {
-    alert('先に「Gコードを生成する」を押してください。');
-    return;
-  }
-  const blob = new Blob([text], { type: 'text/plain' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const now = new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
-  a.href = url;
-  a.download = `cut_${now}.nc`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-</script>
+      const minX = Math.min(...rawPoints.map((p) => p.x));
+      const minY = Math.min(...rawPoints.map((p) => p.y));
+
+      // 原点正規化ON時は最左端・最下端を (0,0) に揃える
+      const shiftX = normalize ? -minX : 0;
+      const shiftY = normalize ? -minY : 0;
+
+      const shiftedPoints = rawPoints.map((p) => ({
+        x: p.x + shiftX,
+        y: p.y + shiftY
+      }));
+
+      const cornerRs = shapeType === "polygon"
+        ? parseCornerRList($("cornerRText").value, shiftedPoints.length)
+        : new Array(shiftedPoints.length).fill(0);
+
+      const finalPoints = applyCornerRadii(shiftedPoints, cornerRs, shapeType === "circle" ? 0 : defaultR);
+
+      // 穴のcxは「最左端（minX）からの水平距離」として扱う
+      const normHoles = holesRaw.map((h) => ({
+        ...h,
+        cx: normalize ? h.cx : h.cx + minX,
+        cy: h.cy + shiftY
+      }));
+
+      return { points: finalPoints, holes: normHoles, shiftX, shiftY };
+    }
+
+    function signedArea(pts) {
+      let area = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        area += (a.x * b.y - b.x * a.y);
+      }
+      return area / 2;
+    }
+
+    // 外周の簡易オフセット（反時計回り想定で外側へカーフ半値分押し出し）
+    function offsetPolygon(points, offset) {
+      if (points.length < 3 || Math.abs(offset) < 1e-6) return points.slice();
+      const ccw = signedArea(points) >= 0;
+      const sign = ccw ? 1 : -1;
+      const n = points.length;
+      const out = [];
+
+      for (let i = 0; i < n; i++) {
+        const prev = points[(i - 1 + n) % n];
+        const curr = points[i];
+        const next = points[(i + 1) % n];
+
+        const e1x = curr.x - prev.x;
+        const e1y = curr.y - prev.y;
+        const e2x = next.x - curr.x;
+        const e2y = next.y - curr.y;
+
+        const l1 = Math.hypot(e1x, e1y) || 1;
+        const l2 = Math.hypot(e2x, e2y) || 1;
+
+        // 外向き法線（CCWなら右法線 (dy, -dx) が外側）
+        const n1x = sign * (e1y / l1);
+        const n1y = sign * (-e1x / l1);
+        const n2x = sign * (e2y / l2);
+        const n2y = sign * (-e2x / l2);
+
+        const bx = n1x + n2x;
+        const by = n1y + n2y;
+        const bLen = Math.hypot(bx, by);
+        if (bLen < 1e-6) {
+          out.push({ x: curr.x + n1x * offset, y: curr.y + n1y * offset });
+          continue;
+        }
+        const cosHalf = Math.max(0.35, (bx / bLen) * n1x + (by / bLen) * n1y);
+        const miter = Math.min(offset / cosHalf, Math.abs(offset) * 2.5);
+        out.push({
+          x: curr.x + (bx / bLen) * miter,
+          y: curr.y + (by / bLen) * miter
+        });
+      }
+      return out;
+    }
+
+    function drawPreview() {
+      const canvas = $("pathCanvas");
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // グリッド描画
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1;
+      const step = 20;
+      for (let x = 0; x <= canvas.width; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y <= canvas.height; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      const { points, holes } = getNormalizedModel();
+      const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
+      const halfKerf = kerf / 2;
+      const cutPoints = offsetPolygon(points, halfKerf);
+
+      const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), 0];
+      const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), 0];
+      const maxX = Math.max(50, ...allX);
+      const maxY = Math.max(50, ...allY);
+      const minX = Math.min(-10, ...allX);
+      const minY = Math.min(-10, ...allY);
+
+      const pad = 40;
+      const scale = Math.min(
+        (canvas.width - pad * 2) / Math.max(1, maxX - minX),
+        (canvas.height - pad * 2) / Math.max(1, maxY - minY)
+      );
+
+      const toScreen = (x, y) => ({
+        sx: pad + (x - minX) * scale,
+        sy: canvas.height - pad - (y - minY) * scale
+      });
+
+      // 設計寸法（青）
+      if (points.length >= 2) {
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        points.forEach((p, idx) => {
+          const { sx, sy } = toScreen(p.x, p.y);
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      // 切断パス（緑）
+      if (cutPoints.length >= 2) {
+        ctx.strokeStyle = "#22c55e";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        cutPoints.forEach((p, idx) => {
+          const { sx, sy } = toScreen(p.x, p.y);
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      // 穴と早送りG0（赤点線）
+      let cur = toScreen(0, 0);
+      const origin = toScreen(0, 0);
+
+      holes.forEach((h) => {
+        const innerR = Math.max(0.5, h.d / 2 - halfKerf);
+        const startPt = toScreen(h.cx + innerR, h.cy);
+        const centerPt = toScreen(h.cx, h.cy);
+
+        ctx.strokeStyle = "#ef4444";
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cur.sx, cur.sy);
+        ctx.lineTo(startPt.sx, startPt.sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = "#22c55e";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(centerPt.sx, centerPt.sy, innerR * scale, 0, Math.PI * 2);
+        ctx.stroke();
+
+        cur = startPt;
+      });
+
+      if (cutPoints.length > 0) {
+        const firstOuter = toScreen(cutPoints[0].x, cutPoints[0].y);
+        ctx.strokeStyle = "#ef4444";
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cur.sx, cur.sy);
+        ctx.lineTo(firstOuter.sx, firstOuter.sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 原点（黄）
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function generateGCode() {
+      const { points, holes } = getNormalizedModel();
+      const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
+      const halfKerf = kerf / 2;
+      const feed = Math.max(100, parseFloat($("feedRate").value) || 1800);
+      const pierce = Math.max(0, parseFloat($("pierceDelay").value) || 0.5);
+      const cutPoints = offsetPolygon(points, halfKerf);
+
+      const lines = [
+        "; Generated by SnapCAM Proto v0.4.4",
+        `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
+        "G21 ; Millimeter units",
+        "G90 ; Absolute positioning",
+        "M5  ; Torch OFF",
+        "G0 X0.000 Y0.000"
+      ];
+
+      holes.forEach((h, idx) => {
+        const innerR = Math.max(0.5, h.d / 2 - halfKerf);
+        const sx = h.cx + innerR;
+        const sy = h.cy;
+        lines.push("");
+        lines.push(`; --- Hole #${idx + 1} (circle) ---`);
+        lines.push(`G0 X${sx.toFixed(3)} Y${sy.toFixed(3)}`);
+        lines.push("M3 S1000 ; Torch ON");
+        lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
+        lines.push(`G2 X${sx.toFixed(3)} Y${sy.toFixed(3)} I${(-innerR).toFixed(3)} J0.000 F${feed.toFixed(0)}`);
+        lines.push("M5 ; Torch OFF");
+      });
+
+      if (cutPoints.length >= 3) {
+        lines.push("");
+        lines.push("; --- Outer Profile (polygon) ---");
+        lines.push(`G0 X${cutPoints[0].x.toFixed(3)} Y${cutPoints[0].y.toFixed(3)}`);
+        lines.push("M3 S1000 ; Torch ON");
+        lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
+        for (let i = 1; i < cutPoints.length; i++) {
+          lines.push(`G1 X${cutPoints[i].x.toFixed(3)} Y${cutPoints[i].y.toFixed(3)} F${feed.toFixed(0)}`);
+        }
+        lines.push(`G1 X${cutPoints[0].x.toFixed(3)} Y${cutPoints[0].y.toFixed(3)}`);
+        lines.push("M5 ; Torch OFF");
+      }
+
+      lines.push("");
+      lines.push("; --- End of Job ---");
+      lines.push("G0 X0.000 Y0.000");
+      lines.push("M2 ; Program End");
+
+      $("gcodeOutput").value = lines.join("\n");
+      drawPreview();
+    }
+
+    // AI解析
+    $("analyzeBtn").addEventListener("click", async () => {
+      const apiKey = $("apiKey").value.trim() || localStorage.getItem("snapcam_api_key") || "";
+      if (!apiKey) {
+        $("statusMsg").innerHTML = '<span class="warn">⚠️ 先にGemini API Keyを入力・保存してください。</span>';
+        return;
+      }
+      if (!state.imageBase64) {
+        $("statusMsg").innerHTML = '<span class="warn">⚠️ 図面画像を選択または撮影してください。</span>';
+        return;
+      }
+
+      const model = $("modelSelect").value;
+      $("statusMsg").textContent = `⏳ 解析中 (${model})...`;
+
+      const prompt = `あなたは板金・CNC切断向けの図面解析AIです。手書きメモおよび正式作図の図面を読み取り、JSONのみを返してください。
+ルール:
+1. 無印の数字はmm単位。
+2. 穴の横位置 x は「図形全体の最左端（最も左にある辺・頂点）」からの水平距離として算出してください。
+3. コーナーR（例: R10, R20, 全R）が指定されている場合、該当頂点インデックス(0始まり)ごとの corner_radii 配列（要素数はouter_pointsと同じ、無指定は0）と、全体共通 all_corner_r を出力してください。
+4. 寸法線・中心線・引出線は寸法情報として扱い、外形線と混同しないでください。
+5. reading_notes には読み取った辺寸法・穴情報・R情報を日本語でわかりやすく記述してください。
+
+出力JSONスキーマ:
+{
+  "reading_notes": "string",
+  "outer_points": [{"x": number, "y": number}],
+  "corner_radii": [number],
+  "all_corner_r": number,
+  "holes": [{"type": "circle", "cx": number, "cy": number, "d": number}]
+}`;
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: state.imageMime, data: state.imageBase64 } }
+                ]
+              }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          }
+        );
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        }
+
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parsed = JSON.parse(rawText);
+
+        $("readingNotes").textContent = parsed.reading_notes || "読み取りメモなし";
+        $("shapeType").value = "polygon";
+
+        if (Array.isArray(parsed.outer_points) && parsed.outer_points.length >= 3) {
+          $("pointsText").value = parsed.outer_points
+            .map((p) => `${Number(p.x) || 0},${Number(p.y) || 0}`)
+            .join("\n");
+        }
+
+        const ptCount = parsePoints($("pointsText").value).length;
+        const rArr = Array.isArray(parsed.corner_radii) ? parsed.corner_radii : [];
+        $("cornerRText").value = Array.from({ length: ptCount }, (_, i) => Number(rArr[i]) || 0).join("\n");
+        $("allCornerR").value = Number(parsed.all_corner_r) || 0;
+
+        if (Array.isArray(parsed.holes)) {
+          $("holesText").value = JSON.stringify(
+            parsed.holes.map((h) => ({
+              type: "circle",
+              cx: Number(h.cx) || 0,
+              cy: Number(h.cy) || 0,
+              d: Number(h.d) || 5
+            })),
+            null,
+            2
+          );
+        }
+
+        toggleShapeInputs();
+        drawPreview();
+        generateGCode();
+        $("statusMsg").textContent = `✅ 解析完了 (${model})！正規化とR反映を適用しました。`;
+      } catch (err) {
+        $("statusMsg").innerHTML = `<span class="warn">❌ 解析エラー: ${err.message}</span>`;
+      }
+    });
+
+    function toggleShapeInputs() {
+      const t = $("shapeType").value;
+      $("rectInputs").style.display = t === "rect" ? "grid" : "none";
+      $("circleInputs").style.display = t === "circle" ? "grid" : "none";
+      $("polygonInputs").style.display = t === "polygon" ? "block" : "none";
+    }
+
+    ["shapeType", "allCornerR", "autoNormalize", "rectW", "rectH", "circleD", "pointsText", "cornerRText", "holesText", "kerfWidth"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        toggleShapeInputs();
+        drawPreview();
+      });
+      $(id).addEventListener("change", () => {
+        toggleShapeInputs();
+        drawPreview();
+      });
+    });
+
+    $("genGcodeBtn").addEventListener("click", generateGCode);
+    $("copyGcodeBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("gcodeOutput").value);
+        $("statusMsg").textContent = "✅ Gコードをクリップボードにコピーしました。";
+      } catch {
+        $("statusMsg").innerHTML = '<span class="warn">⚠️ コピーに失敗しました。手動で選択コピーしてください。</span>';
+      }
+    });
+
+    toggleShapeInputs();
+    drawPreview();
+    generateGCode();
+  </script>
 </body>
 </html>
