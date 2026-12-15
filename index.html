@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>SnapCAM Proto v0.3 - CNCプラズマ/レーザー用Gコード生成</title>
+<title>SnapCAM Proto v0.4 - CNCプラズマ/レーザー用Gコード生成</title>
 <style>
   :root {
     --bg: #12151a;
@@ -28,7 +28,7 @@
     width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
     padding: 8px 10px; border-radius: 6px; font-size: 0.95rem;
   }
-  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
   .btn {
@@ -65,22 +65,34 @@
   }
   .hole-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85rem; font-weight: bold; }
 
+  .ai-note-box {
+    margin-top: 10px; background: #0d1117; border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; font-size: 0.78rem; color: var(--muted);
+    white-space: pre-wrap; display: none;
+  }
+
   #statusMsg { font-size: 0.85rem; margin-top: 8px; color: var(--warn); min-height: 1.2em; white-space: pre-wrap; }
   textarea#gcodeOutput { font-family: monospace; font-size: 0.8rem; height: 180px; white-space: pre; }
 </style>
 </head>
 <body>
 
-<h1>⚡ SnapCAM <span class="badge">PROTO v0.3</span></h1>
+<h1>⚡ SnapCAM <span class="badge">PROTO v0.4</span></h1>
 
 <!-- 1. API設定 -->
 <div class="card">
   <div class="card-title">1. AIエンジン設定（プロトタイプ用）</div>
   <label for="apiKey">Gemini APIキー（ブラウザ内のみに保存されます）</label>
-  <div style="display: flex; gap: 8px;">
+  <div style="display: flex; gap: 8px; margin-bottom: 10px;">
     <input type="password" id="apiKey" placeholder="APIキーを入力">
     <button class="btn btn-outline" style="width: 80px;" onclick="saveApiKey()">保存</button>
   </div>
+  <label for="modelSelect">使用モデル（読み取り精度・速度の切り替え）</label>
+  <select id="modelSelect" onchange="saveModelPref()">
+    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（高速・軽量）</option>
+    <option value="gemini-2.5-pro">gemini-2.5-pro（高精度推論・複雑図面向け）</option>
+    <option value="gemini-2.5-flash">gemini-2.5-flash（バランス型）</option>
+  </select>
 </div>
 
 <!-- 2. 図面撮影・アップロード -->
@@ -99,6 +111,7 @@
     ✨ AIで寸法・穴位置を抽出する
   </button>
   <div id="statusMsg"></div>
+  <div id="aiNoteBox" class="ai-note-box"></div>
 </div>
 
 <!-- 3. 2Dプレビュー ＆ 寸法微修正 -->
@@ -143,7 +156,7 @@
 
     <!-- 多角形頂点リスト（X,Y座標 mm） -->
     <div id="polyGroup" style="display:none; margin-top: 10px;">
-      <label>頂点座標 (X,Y mm / 反時計回りで入力) — (0,0)から時計回り/反時計回りの各頂点</label>
+      <label>頂点座標 (X,Y mm) — (0,0)から輪郭に沿った各頂点</label>
       <textarea id="polyPointsInput" rows="4" style="font-family: monospace; font-size: 0.85rem;" oninput="updatePolyFromText()"></textarea>
     </div>
   </div>
@@ -216,6 +229,15 @@ let resizedBase64Image = null;
 window.onload = () => {
   const savedKey = localStorage.getItem('gemini_api_key');
   if (savedKey) document.getElementById('apiKey').value = savedKey;
+
+  const savedModel = localStorage.getItem('gemini_model_pref');
+  if (savedModel) {
+    const sel = document.getElementById('modelSelect');
+    if ([...sel.options].some(o => o.value === savedModel)) {
+      sel.value = savedModel;
+    }
+  }
+
   syncDataToUI();
   renderPreview();
 };
@@ -224,6 +246,11 @@ function saveApiKey() {
   const key = document.getElementById('apiKey').value.trim();
   localStorage.setItem('gemini_api_key', key);
   alert('APIキーをブラウザに保存しました。');
+}
+
+function saveModelPref() {
+  const model = document.getElementById('modelSelect').value;
+  localStorage.setItem('gemini_model_pref', model);
 }
 
 function handleImageSelect(event) {
@@ -272,7 +299,17 @@ function setStatus(msg, color = '#d29922') {
   el.style.color = color;
 }
 
-// 辺（方向＋長さ）のリストから (0,0) 起点で頂点座標を算出
+function setAiNote(noteText) {
+  const box = document.getElementById('aiNoteBox');
+  if (noteText && noteText.trim()) {
+    box.textContent = '【AIの読み取りメモ】\n' + noteText.trim();
+    box.style.display = 'block';
+  } else {
+    box.textContent = '';
+    box.style.display = 'none';
+  }
+}
+
 function segmentsToPoints(segments) {
   const pts = [{ x: 0, y: 0 }];
   let x = 0, y = 0;
@@ -286,7 +323,6 @@ function segmentsToPoints(segments) {
     else if (dir === 'down' || dir === '-y' || dir === 's') y -= len;
     pts.push({ x: Number(x.toFixed(3)), y: Number(y.toFixed(3)) });
   }
-  // 終点が (0,0) に近ければ重複頂点を削除
   if (pts.length > 3) {
     const last = pts[pts.length - 1];
     if (Math.hypot(last.x, last.y) < 1.0) pts.pop();
@@ -296,6 +332,7 @@ function segmentsToPoints(segments) {
 
 async function analyzeDrawing() {
   const apiKey = document.getElementById('apiKey').value.trim();
+  const modelName = document.getElementById('modelSelect').value;
   if (!apiKey) {
     alert('先にGemini APIキーを入力・保存してください。');
     return;
@@ -304,22 +341,24 @@ async function analyzeDrawing() {
 
   const btn = document.getElementById('analyzeBtn');
   btn.disabled = true;
-  setStatus('⏳ AIが図面の辺寸法と穴位置を解析中...', '#d29922');
+  setAiNote('');
+  setStatus(`⏳ ${modelName} で図面を解析中...`, '#d29922');
 
   const prompt = `
 あなたはCNCプラズマ・レーザー加工機の熟練CAMオペレーターです。
-添付された手書きの機械部品スケッチ画像を解析し、図面に書かれた数字を正確に読み取ってJSON形式で出力してください。
+添付された手書きスケッチ画像を読み取り、寸法や形状を整理してからJSON形式で出力してください。
 
-【最重要ルール：数字の誤読防止】
-- 図面に書かれた手書き数字（例: 120, 65, 70, 80, 60, 135, 40, 50 など）と矢印の向きを慎重に読み取ってください。
-- 多角形（L字や段差・切り込みのある形状）の場合は、左下角 (0, 0) からスタートし、輪郭に沿って順番に移動する「各辺の方向(dir)と長さ(length mm)」を segments 配列に列挙してください。
-  - dir は "up", "down", "left", "right" のいずれかを使ってください。
-  - 例：左辺を上へ120mm → {"dir":"up","length":120}、上辺を右へ65mm → {"dir":"right","length":65}。
-- 単純な長方形なら type: "rect"（width, height）、真円なら type: "circle"（diameter）でも構いません。
-- 内側の穴や切り抜き穴があれば holes 配列に中心座標(x, y)を (0,0) 基準で入れてください（外周の凹み・段差は holes ではなく outer の segments に入れてください）。
+【推論の手順（必ずこの順で整理すること）】
+1. まず "reading_notes" に、画像内に見えているすべての手書き数字・単位・矢印・寸法線が「どの辺や位置を指しているか」を箇条書きまたは短いメモとして書き出してください。
+2. 矢印の先端と根元、数字が書かれている場所をよく見比べ、数字の読み間違い（例: 65と70、40と60など）や辺の取り違えがないか確認してください。
+3. 左下角 (0, 0) からスタートし、外周輪郭に沿って順番にたどる「各辺の方向(dir)と長さ(length mm)」を "segments" に組み立ててください。
+   - dir は "up", "down", "left", "right" のいずれかを使ってください。
+   - 閉じた輪郭になるよう、全体の横幅・縦高さ・段差の整合性も意識してください。
+4. 内側の穴があれば "holes" に中心座標(x, y)を (0,0) 基準で入れてください。
 
 【出力JSONスキーマ】
 {
+  "reading_notes": "読み取った数字と対応のメモ",
   "outer": {
     "type": "rect" | "circle" | "polygon",
     "width": 数値,
@@ -343,7 +382,7 @@ async function analyzeDrawing() {
 `;
 
   try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -355,7 +394,7 @@ async function analyzeDrawing() {
         }],
         generationConfig: {
           response_mime_type: "application/json",
-          temperature: 0.05
+          temperature: 0.0
         }
       })
     });
@@ -368,6 +407,8 @@ async function analyzeDrawing() {
     const result = await response.json();
     const jsonText = result.candidates[0].content.parts[0].text;
     const parsed = JSON.parse(jsonText);
+
+    setAiNote(parsed.reading_notes || '');
 
     let oType = ['rect', 'circle', 'polygon'].includes(parsed.outer?.type) ? parsed.outer.type : 'rect';
     let pts = partData.outer.points;
@@ -399,7 +440,7 @@ async function analyzeDrawing() {
 
     syncDataToUI();
     renderPreview();
-    setStatus('✅ 解析完了！プレビューと頂点座標・寸法を確認して微調整してください。', '#3fb950');
+    setStatus(`✅ 解析完了（${modelName}）！読み取りメモとプレビューを確認してください。`, '#3fb950');
   } catch (err) {
     console.error(err);
     setStatus('❌ 解析エラー: ' + err.message, '#f85149');
@@ -528,21 +569,18 @@ function removeHole(idx) {
   renderPreview();
 }
 
-// 多角形の各辺を法線方向へ正確にオフセットする計算
 function getOffsetPolygon(pts, offset) {
   const n = pts.length;
   if (n < 3) return [];
 
-  // 符号付き面積で時計回り/反時計回りを判定（反時計回りなら area > 0）
   let area2 = 0;
   for (let i = 0; i < n; i++) {
     const p1 = pts[i];
     const p2 = pts[(i + 1) % n];
     area2 += (p1.x * p2.y - p2.x * p1.y);
   }
-  const sign = area2 >= 0 ? 1 : -1; // 反時計回りなら右法線(-dy, dx)が外向き
+  const sign = area2 >= 0 ? 1 : -1;
 
-  // 各辺のオフセット線分を求める
   const shiftedEdges = [];
   for (let i = 0; i < n; i++) {
     const a = pts[i];
@@ -550,7 +588,6 @@ function getOffsetPolygon(pts, offset) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy) || 1;
-    // 外向き単位法線ベクトル
     const nx = sign * (dy / len);
     const ny = sign * (-dx / len);
 
@@ -560,7 +597,6 @@ function getOffsetPolygon(pts, offset) {
     });
   }
 
-  // 隣り合うオフセット線分の交点を求める
   const out = [];
   for (let i = 0; i < n; i++) {
     const e1 = shiftedEdges[(i - 1 + n) % n];
@@ -616,7 +652,6 @@ function renderPreview() {
   let curX = 0, curY = 0;
   let rapidLines = '';
 
-  // 1. 内穴（カーフ分小さく切る）
   partData.holes.forEach(h => {
     if (h.type === 'circle') {
       const rDesign = h.d / 2;
@@ -643,7 +678,6 @@ function renderPreview() {
     }
   });
 
-  // 2. 外周（カーフ分大きく切る）
   if (partData.outer.type === 'circle') {
     const rDesign = partData.outer.diameter / 2;
     const rCut = rDesign + halfKerf;
@@ -698,7 +732,7 @@ function generateGCode() {
   const pierce = parseFloat(document.getElementById('pierceDelay').value) || 0;
 
   const lines = [];
-  lines.push(`; Generated by SnapCAM Proto v0.3`);
+  lines.push(`; Generated by SnapCAM Proto v0.4`);
   lines.push(`; Kerf: ${kerf}mm, Feed: ${feed}mm/min, Pierce: ${pierce}s`);
   lines.push(`G21 ; Millimeter units`);
   lines.push(`G90 ; Absolute positioning`);
