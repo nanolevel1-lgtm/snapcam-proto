@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.4</title>
+  <title>SnapCAM Proto v0.4.5</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -55,7 +55,7 @@
       padding: 10px 12px;
       font-size: 0.95rem;
     }
-    textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    textarea { min-height: 110px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     button {
       background: var(--accent);
       border: none;
@@ -66,8 +66,46 @@
     button:hover { background: var(--accent-hover); }
     button.secondary { background: #334155; }
     button.secondary:hover { background: #475569; }
+    button.dir-btn { background: #1d4ed8; }
+    button.dir-btn.active { background: #16a34a; outline: 2px solid #86efac; }
+    button.r-btn { background: #b45309; }
+    button.r-btn:hover { background: #d97706; }
+
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .step-box {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+    }
+    .step-box input { flex: 1; }
+    .step-box button { width: auto; padding: 10px 16px; }
+    .step-list {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-top: 10px;
+      font-size: 0.88rem;
+      min-height: 44px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .step-chip {
+      background: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
     .preview-wrap {
       background: var(--panel-2);
       border: 1px solid var(--border);
@@ -88,16 +126,16 @@
     }
     .status { font-size: 0.88rem; margin-top: 8px; color: var(--ok); }
     .warn { color: var(--warn); }
-    .row-actions { display: flex; gap: 10px; margin-top: 10px; }
-    .row-actions button { flex: 1; }
+    .row-actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    .row-actions button { flex: 1; min-width: 120px; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.4</h1>
+      <h1>SnapCAM Proto v0.4.5</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
-        手書きスケッチ・正式図面 → 外形正規化＆コーナーR反映 → カーフ補正付きGコード生成
+        原点（最底辺の左端 0,0）から時計回りに方向入力・R指定・穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
     </div>
 
@@ -111,8 +149,9 @@
         <div>
           <label for="modelSelect">モデル</label>
           <select id="modelSelect">
-            <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
           </select>
         </div>
       </div>
@@ -128,7 +167,7 @@
         <img id="imgPreview" alt="図面プレビュー" style="max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border);" />
       </div>
       <div class="row-actions">
-        <button id="analyzeBtn" type="button">✨ AIで寸法・穴位置・Rを抽出する</button>
+        <button id="analyzeBtn" type="button">✨ AIで寸法・穴位置を抽出する</button>
       </div>
       <div id="statusMsg" class="status"></div>
       <div style="margin-top: 12px;">
@@ -138,80 +177,73 @@
     </div>
 
     <div class="card">
-      <h2>3. 仕上がり・ツールパス確認 ＆ 数値修正</h2>
+      <h2>3. 仕上がり・ツールパス確認 ＆ 方向・数値入力</h2>
       <div class="preview-wrap">
         <canvas id="pathCanvas" width="520" height="420"></canvas>
       </div>
       <div class="legend">
-        <span>🟦 設計寸法（正規化・R反映後）</span>
+        <span>🟦 設計寸法（入力寸法維持）</span>
         <span>🟩 切断パス（カーフ補正済）</span>
         <span>🟥 早送り移動（G0）</span>
-        <span>🟨 原点（0,0）</span>
+        <span>🟨 原点（最底辺左端 0,0）</span>
       </div>
 
-      <div class="grid-3" style="margin-top: 14px;">
-        <div>
-          <label for="shapeType">形状タイプ</label>
-          <select id="shapeType">
-            <option value="polygon" selected>多角形</option>
-            <option value="rect">長方形</option>
-            <option value="circle">真円</option>
-          </select>
+      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+        <label>時計回り 方向入力（原点 0,0 スタート：方向タッチ → 数値入力で追加）</label>
+        <div class="dpad">
+          <button type="button" class="dir-btn" data-dir="U">↑ 上</button>
+          <button type="button" class="dir-btn" data-dir="R">→ 右</button>
+          <button type="button" class="dir-btn" data-dir="D">↓ 下</button>
+          <button type="button" class="dir-btn" data-dir="L">← 左</button>
         </div>
-        <div>
-          <label for="allCornerR">全角共通R（mm / 任意）</label>
-          <input id="allCornerR" type="number" step="0.1" min="0" value="0" />
-        </div>
-        <div>
-          <label for="autoNormalize">原点正規化（最左・最下を0,0）</label>
-          <select id="autoNormalize">
-            <option value="true" selected>ON（推奨：X/Y負値防止）</option>
-            <option value="false">OFF（入力座標のまま）</option>
-          </select>
-        </div>
-      </div>
 
-      <div id="rectInputs" class="grid-2" style="margin-top: 12px; display: none;">
-        <div>
-          <label for="rectW">幅 W (mm)</label>
-          <input id="rectW" type="number" step="0.1" value="100" />
+        <div class="step-box">
+          <input id="stepValueInput" type="number" step="0.1" placeholder="寸法 (mm) を入力（例: 10, 20）" />
+          <button id="addStepBtn" type="button">追加</button>
+          <button id="rModeBtn" type="button" class="r-btn">R 半径入力</button>
         </div>
-        <div>
-          <label for="rectH">高さ H (mm)</label>
-          <input id="rectH" type="number" step="0.1" value="80" />
+        <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px;">
+          選択中: <strong>↑ 上</strong>（数値を入れて「追加」または Enter）
+        </div>
+
+        <div id="stepHistory" class="step-list"></div>
+        <div class="row-actions">
+          <button id="undoStepBtn" type="button" class="secondary">1つ戻す</button>
+          <button id="clearStepBtn" type="button" class="secondary">クリア</button>
         </div>
       </div>
 
-      <div id="circleInputs" class="grid-2" style="margin-top: 12px; display: none;">
-        <div>
-          <label for="circleD">直径 Φ (mm)</label>
-          <input id="circleD" type="number" step="0.1" value="80" />
-        </div>
-      </div>
-
-      <div id="polygonInputs" style="margin-top: 12px;">
-        <label for="pointsText">頂点座標（X,Y mm）— 輪郭に沿った各頂点</label>
+      <div style="margin-top: 14px;">
+        <label for="pointsText">頂点座標（X,Y mm）— 方向入力と自動連動（直接編集も可）</label>
         <textarea id="pointsText">0,0
 0,10
--20,10
--20,30
--5,30
--5,80
-45,80
-45,65
-80,65
-80,20
-55,20
-55,40
-25,40
-25,0</textarea>
-        <label for="cornerRText" style="margin-top: 10px;">頂点ごとのコーナーR（任意：行番号に対応したR値、未指定は0）</label>
-        <textarea id="cornerRText" style="min-height: 76px;" placeholder="例:&#10;0&#10;0&#10;0&#10;0&#10;0&#10;10"></textarea>
+20,10
+20,30
+60,30
+60,0</textarea>
       </div>
 
-      <div style="margin-top: 12px;">
-        <label for="holesText">穴リスト（JSON配列: [{"type":"circle","cx":10,"cy":60,"d":7}]）— cxは最左端基準</label>
-        <textarea id="holesText" style="min-height: 76px;">[{"type":"circle","cx":30,"cy":60,"d":7}]</textarea>
+      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+        <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm）</label>
+        <div class="grid-3">
+          <div>
+            <label for="holeX">穴 x (mm)</label>
+            <input id="holeX" type="number" step="0.1" value="30" />
+          </div>
+          <div>
+            <label for="holeY">穴 y (mm)</label>
+            <input id="holeY" type="number" step="0.1" value="15" />
+          </div>
+          <div>
+            <label for="holeD">穴径 Φ (mm)</label>
+            <input id="holeD" type="number" step="0.1" value="10" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <button id="applyHoleBtn" type="button" class="secondary">この穴位置を反映</button>
+        </div>
+        <label for="holesText" style="margin-top: 10px;">穴リスト（JSON配列）</label>
+        <textarea id="holesText" style="min-height: 68px;">[{"type":"circle","cx":30,"cy":15,"d":10}]</textarea>
       </div>
     </div>
 
@@ -245,12 +277,22 @@
   <script>
     const state = {
       imageBase64: null,
-      imageMime: "image/jpeg"
+      imageMime: "image/jpeg",
+      activeDir: "U",
+      rMode: false,
+      // 各ステップ: { type: "move", dir: "U"|"R"|"D"|"L", len: number, rAfter: number }
+      steps: [
+        { type: "move", dir: "U", len: 10, rAfter: 0 },
+        { type: "move", dir: "R", len: 20, rAfter: 0 },
+        { type: "move", dir: "U", len: 20, rAfter: 0 },
+        { type: "move", dir: "R", len: 40, rAfter: 0 },
+        { type: "move", dir: "D", len: 50, rAfter: 0 }
+      ]
     };
 
+    const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左" };
     const $ = (id) => document.getElementById(id);
 
-    // 初期設定復元
     $("apiKey").value = localStorage.getItem("snapcam_api_key") || "";
     const savedModel = localStorage.getItem("snapcam_model");
     if (savedModel) $("modelSelect").value = savedModel;
@@ -261,7 +303,6 @@
       $("statusMsg").textContent = "✅ API設定を保存しました。";
     });
 
-    // 画像読み込み
     $("imageInput").addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -276,7 +317,161 @@
       reader.readAsDataURL(file);
     });
 
-    function parsePoints(text) {
+    function updateHint() {
+      const btns = document.querySelectorAll(".dir-btn");
+      btns.forEach((b) => b.classList.toggle("active", !state.rMode && b.dataset.dir === state.activeDir));
+      $("rModeBtn").classList.toggle("active", state.rMode);
+
+      if (state.rMode) {
+        $("inputHint").innerHTML = '角R入力モード: <strong>R半径 (mm)</strong> を入れて「追加」または Enter（<strong>※辺の長さは変わりません</strong>）';
+        $("stepValueInput").placeholder = "角R 半径 (mm) を入力（例: 5）";
+      } else {
+        $("inputHint").innerHTML = `選択中: <strong>${dirLabel[state.activeDir]}</strong>（寸法 mm を入れて「追加」または Enter）`;
+        $("stepValueInput").placeholder = `${dirLabel[state.activeDir]} の寸法 (mm) を入力`;
+      }
+    }
+
+    document.querySelectorAll(".dir-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.rMode = false;
+        state.activeDir = btn.dataset.dir;
+        updateHint();
+        $("stepValueInput").focus();
+      });
+    });
+
+    $("rModeBtn").addEventListener("click", () => {
+      state.rMode = !state.rMode;
+      updateHint();
+      $("stepValueInput").focus();
+    });
+
+    // ステップ列から頂点列を生成（R半径は各辺の入力寸法 len に一切影響しない）
+    function buildPointsFromSteps(steps) {
+      const pts = [{ x: 0, y: 0 }];
+      let cx = 0;
+      let cy = 0;
+
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i];
+        const len = Number(s.len) || 0;
+        let nx = cx;
+        let ny = cy;
+        if (s.dir === "U") ny += len;
+        if (s.dir === "D") ny -= len;
+        if (s.dir === "R") nx += len;
+        if (s.dir === "L") nx -= len;
+
+        // rAfter が指定されている場合、辺の長さ（nx, ny 到達寸法）は変えずにコーナー付近を丸め点展開
+        const r = Number(s.rAfter) || 0;
+        if (r > 0 && i + 1 < steps.length) {
+          const nextDir = steps[i + 1].dir;
+          const v1x = cx - nx;
+          const v1y = cy - ny;
+          let v2x = 0, v2y = 0;
+          if (nextDir === "U") v2y = 1;
+          if (nextDir === "D") v2y = -1;
+          if (nextDir === "R") v2x = 1;
+          if (nextDir === "L") v2x = -1;
+
+          const l1 = Math.hypot(v1x, v1y) || 1;
+          const trim1 = Math.min(r, l1 * 0.4);
+          const pStartArc = { x: nx + (v1x / l1) * trim1, y: ny + (v1y / l1) * trim1 };
+          const pEndArc = { x: nx + v2x * trim1, y: ny + v2y * trim1 };
+
+          pts.push(pStartArc);
+          const midAng = Math.atan2(
+            (pStartArc.y - ny) + (pEndArc.y - ny),
+            (pStartArc.x - nx) + (pEndArc.x - nx)
+          );
+          pts.push({
+            x: nx + Math.cos(midAng) * trim1 * 0.85,
+            y: ny + Math.sin(midAng) * trim1 * 0.85
+          });
+          pts.push(pEndArc);
+        } else {
+          pts.push({ x: nx, y: ny });
+        }
+
+        cx = nx;
+        cy = ny;
+      }
+
+      // 最底辺の左側頂点 (0,0) へ閉じる
+      if (pts.length > 1) {
+        const last = pts[pts.length - 1];
+        if (Math.hypot(last.x, last.y) > 1e-6) {
+          pts.push({ x: 0, y: 0 });
+        }
+      }
+      return pts;
+    }
+
+    function syncFromSteps() {
+      const pts = buildPointsFromSteps(state.steps);
+      $("pointsText").value = pts.map((p) => `${roundNum(p.x)},${roundNum(p.y)}`).join("\n");
+
+      $("stepHistory").innerHTML = state.steps.length === 0
+        ? '<span style="color: var(--muted);">原点 (0,0) のみ。方向ボタンを押して数値を追加してください。</span>'
+        : state.steps.map((s, idx) => {
+            const rTag = s.rAfter > 0 ? ` [R${s.rAfter}]` : "";
+            return `<span class="step-chip">#${idx + 1} ${dirLabel[s.dir]} ${s.len}${rTag}</span>`;
+          }).join("");
+
+      drawPreview();
+    }
+
+    function roundNum(v) {
+      return Math.round(v * 1000) / 1000;
+    }
+
+    function commitStepInput() {
+      const raw = parseFloat($("stepValueInput").value);
+      if (!Number.isFinite(raw) || raw <= 0) {
+        $("statusMsg").innerHTML = '<span class="warn">⚠️ 0より大きい数値を入力してください。</span>';
+        return;
+      }
+
+      if (state.rMode) {
+        if (state.steps.length === 0) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ 先に辺の方向と寸法を追加してください。</span>';
+          return;
+        }
+        state.steps[state.steps.length - 1].rAfter = raw;
+        state.rMode = false;
+        updateHint();
+        $("statusMsg").textContent = `✅ 直前の角に R${raw} を設定しました（辺寸法はそのまま維持）。`;
+      } else {
+        state.steps.push({ type: "move", dir: state.activeDir, len: raw, rAfter: 0 });
+        $("statusMsg").textContent = `✅ ${dirLabel[state.activeDir]} ${raw}mm を追加しました。`;
+      }
+
+      $("stepValueInput").value = "";
+      syncFromSteps();
+      $("stepValueInput").focus();
+    }
+
+    $("addStepBtn").addEventListener("click", commitStepInput);
+    $("stepValueInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitStepInput();
+      }
+    });
+
+    $("undoStepBtn").addEventListener("click", () => {
+      state.steps.pop();
+      syncFromSteps();
+    });
+
+    $("clearStepBtn").addEventListener("click", () => {
+      state.steps = [];
+      state.rMode = false;
+      updateHint();
+      syncFromSteps();
+    });
+
+    function parsePointsText(text) {
       return text
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -285,18 +480,6 @@
           const parts = line.split(/[,\s]+/).map(Number);
           return { x: Number.isFinite(parts[0]) ? parts[0] : 0, y: Number.isFinite(parts[1]) ? parts[1] : 0 };
         });
-    }
-
-    function parseCornerRList(text, count) {
-      const lines = text
-        .split(/\r?\n/)
-        .map((line) => line.trim());
-      const out = [];
-      for (let i = 0; i < count; i++) {
-        const val = parseFloat(lines[i] ?? "0");
-        out.push(Number.isFinite(val) && val > 0 ? val : 0);
-      }
-      return out;
     }
 
     function parseHoles(text) {
@@ -316,151 +499,13 @@
       }
     }
 
-    // 頂点配列にコーナーRを適用（多角形近似で円弧頂点へ展開）
-    function applyCornerRadii(points, cornerRs, defaultR) {
-      if (!Array.isArray(points) || points.length < 3) return points.slice();
-      const n = points.length;
-      const expanded = [];
-
-      for (let i = 0; i < n; i++) {
-        const prev = points[(i - 1 + n) % n];
-        const curr = points[i];
-        const next = points[(i + 1) % n];
-
-        const rInput = Math.max(cornerRs[i] || 0, defaultR || 0);
-        if (rInput <= 0) {
-          expanded.push({ x: curr.x, y: curr.y });
-          continue;
-        }
-
-        const v1x = prev.x - curr.x;
-        const v1y = prev.y - curr.y;
-        const v2x = next.x - curr.x;
-        const v2y = next.y - curr.y;
-
-        const len1 = Math.hypot(v1x, v1y);
-        const len2 = Math.hypot(v2x, v2y);
-        if (len1 < 1e-6 || len2 < 1e-6) {
-          expanded.push({ x: curr.x, y: curr.y });
-          continue;
-        }
-
-        const u1x = v1x / len1, u1y = v1y / len1;
-        const u2x = v2x / len2, u2y = v2y / len2;
-
-        const dot = Math.max(-1, Math.min(1, u1x * u2x + u1y * u2y));
-        const angle = Math.acos(dot);
-        if (angle < 1e-3 || Math.abs(Math.PI - angle) < 1e-3) {
-          expanded.push({ x: curr.x, y: curr.y });
-          continue;
-        }
-
-        const tanHalf = Math.tan(angle / 2);
-        const maxTrim = Math.min(len1, len2) * 0.45;
-        const rActual = Math.min(rInput, maxTrim * tanHalf);
-        const trimDist = rActual / tanHalf;
-
-        if (trimDist <= 1e-4 || rActual <= 1e-4) {
-          expanded.push({ x: curr.x, y: curr.y });
-          continue;
-        }
-
-        const p1 = { x: curr.x + u1x * trimDist, y: curr.y + u1y * trimDist };
-        const p2 = { x: curr.x + u2x * trimDist, y: curr.y + u2y * trimDist };
-
-        // 2等分方向で円弧中心を推定
-        const bx = u1x + u2x;
-        const by = u1y + u2y;
-        const bLen = Math.hypot(bx, by);
-        if (bLen < 1e-6) {
-          expanded.push({ x: curr.x, y: curr.y });
-          continue;
-        }
-        const distCenter = Math.hypot(trimDist, rActual);
-        const center = {
-          x: curr.x + (bx / bLen) * distCenter,
-          y: curr.y + (by / bLen) * distCenter
-        };
-
-        const a1 = Math.atan2(p1.y - center.y, p1.x - center.x);
-        const a2 = Math.atan2(p2.y - center.y, p2.x - center.x);
-
-        let delta = a2 - a1;
-        while (delta > Math.PI) delta -= Math.PI * 2;
-        while (delta < -Math.PI) delta += Math.PI * 2;
-
-        const steps = Math.max(4, Math.min(16, Math.ceil(Math.abs(delta) / (Math.PI / 12))));
-        for (let s = 0; s <= steps; s++) {
-          const t = s / steps;
-          const ang = a1 + delta * t;
-          expanded.push({
-            x: center.x + Math.cos(ang) * rActual,
-            y: center.y + Math.sin(ang) * rActual
-          });
-        }
-      }
-      return expanded;
-    }
-
-    function getNormalizedModel() {
-      const shapeType = $("shapeType").value;
-      const defaultR = Math.max(0, parseFloat($("allCornerR").value) || 0);
-      const normalize = $("autoNormalize").value === "true";
-      const holesRaw = parseHoles($("holesText").value);
-
-      let rawPoints = [];
-      if (shapeType === "rect") {
-        const w = Math.max(1, parseFloat($("rectW").value) || 100);
-        const h = Math.max(1, parseFloat($("rectH").value) || 80);
-        rawPoints = [
-          { x: 0, y: 0 },
-          { x: 0, y: h },
-          { x: w, y: h },
-          { x: w, y: 0 }
-        ];
-      } else if (shapeType === "circle") {
-        const d = Math.max(2, parseFloat($("circleD").value) || 80);
-        const r = d / 2;
-        const segs = 36;
-        for (let i = 0; i < segs; i++) {
-          const a = (i / segs) * Math.PI * 2;
-          rawPoints.push({ x: r + Math.cos(a) * r, y: r + Math.sin(a) * r });
-        }
-      } else {
-        rawPoints = parsePoints($("pointsText").value);
-      }
-
-      if (rawPoints.length < 3) {
-        return { points: rawPoints, holes: holesRaw, shiftX: 0, shiftY: 0 };
-      }
-
-      const minX = Math.min(...rawPoints.map((p) => p.x));
-      const minY = Math.min(...rawPoints.map((p) => p.y));
-
-      // 原点正規化ON時は最左端・最下端を (0,0) に揃える
-      const shiftX = normalize ? -minX : 0;
-      const shiftY = normalize ? -minY : 0;
-
-      const shiftedPoints = rawPoints.map((p) => ({
-        x: p.x + shiftX,
-        y: p.y + shiftY
-      }));
-
-      const cornerRs = shapeType === "polygon"
-        ? parseCornerRList($("cornerRText").value, shiftedPoints.length)
-        : new Array(shiftedPoints.length).fill(0);
-
-      const finalPoints = applyCornerRadii(shiftedPoints, cornerRs, shapeType === "circle" ? 0 : defaultR);
-
-      // 穴のcxは「最左端（minX）からの水平距離」として扱う
-      const normHoles = holesRaw.map((h) => ({
-        ...h,
-        cx: normalize ? h.cx : h.cx + minX,
-        cy: h.cy + shiftY
-      }));
-
-      return { points: finalPoints, holes: normHoles, shiftX, shiftY };
-    }
+    $("applyHoleBtn").addEventListener("click", () => {
+      const cx = parseFloat($("holeX").value) || 0;
+      const cy = parseFloat($("holeY").value) || 0;
+      const d = Math.max(0.5, parseFloat($("holeD").value) || 10);
+      $("holesText").value = JSON.stringify([{ type: "circle", cx, cy, d }], null, 2);
+      drawPreview();
+    });
 
     function signedArea(pts) {
       let area = 0;
@@ -472,7 +517,6 @@
       return area / 2;
     }
 
-    // 外周の簡易オフセット（反時計回り想定で外側へカーフ半値分押し出し）
     function offsetPolygon(points, offset) {
       if (points.length < 3 || Math.abs(offset) < 1e-6) return points.slice();
       const ccw = signedArea(points) >= 0;
@@ -493,7 +537,6 @@
         const l1 = Math.hypot(e1x, e1y) || 1;
         const l2 = Math.hypot(e2x, e2y) || 1;
 
-        // 外向き法線（CCWなら右法線 (dy, -dx) が外側）
         const n1x = sign * (e1y / l1);
         const n1y = sign * (-e1x / l1);
         const n2x = sign * (e2y / l2);
@@ -506,8 +549,8 @@
           out.push({ x: curr.x + n1x * offset, y: curr.y + n1y * offset });
           continue;
         }
-        const cosHalf = Math.max(0.35, (bx / bLen) * n1x + (by / bLen) * n1y);
-        const miter = Math.min(offset / cosHalf, Math.abs(offset) * 2.5);
+        const cosHalf = Math.max(0.4, (bx / bLen) * n1x + (by / bLen) * n1y);
+        const miter = Math.min(offset / cosHalf, Math.abs(offset) * 2.2);
         out.push({
           x: curr.x + (bx / bLen) * miter,
           y: curr.y + (by / bLen) * miter
@@ -521,26 +564,25 @@
       const ctx = canvas.getContext("2d");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // グリッド描画
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 1;
-      const step = 20;
-      for (let x = 0; x <= canvas.width; x += step) {
+      for (let x = 0; x <= canvas.width; x += 20) {
         ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
       }
-      for (let y = 0; y <= canvas.height; y += step) {
+      for (let y = 0; y <= canvas.height; y += 20) {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
       }
 
-      const { points, holes } = getNormalizedModel();
+      const points = parsePointsText($("pointsText").value);
+      const holes = parseHoles($("holesText").value);
       const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
       const halfKerf = kerf / 2;
       const cutPoints = offsetPolygon(points, halfKerf);
 
-      const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), 0];
-      const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), 0];
-      const maxX = Math.max(50, ...allX);
-      const maxY = Math.max(50, ...allY);
+      const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), ...holes.map((h) => h.cx), 0];
+      const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), ...holes.map((h) => h.cy), 0];
+      const maxX = Math.max(40, ...allX);
+      const maxY = Math.max(40, ...allY);
       const minX = Math.min(-10, ...allX);
       const minY = Math.min(-10, ...allY);
 
@@ -558,18 +600,17 @@
       // 設計寸法（青）
       if (points.length >= 2) {
         ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2;
         ctx.beginPath();
         points.forEach((p, idx) => {
           const { sx, sy } = toScreen(p.x, p.y);
           if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         });
-        ctx.closePath();
         ctx.stroke();
       }
 
       // 切断パス（緑）
-      if (cutPoints.length >= 2) {
+      if (cutPoints.length >= 3) {
         ctx.strokeStyle = "#22c55e";
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -628,7 +669,8 @@
     }
 
     function generateGCode() {
-      const { points, holes } = getNormalizedModel();
+      const points = parsePointsText($("pointsText").value);
+      const holes = parseHoles($("holesText").value);
       const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
       const halfKerf = kerf / 2;
       const feed = Math.max(100, parseFloat($("feedRate").value) || 1800);
@@ -636,7 +678,7 @@
       const cutPoints = offsetPolygon(points, halfKerf);
 
       const lines = [
-        "; Generated by SnapCAM Proto v0.4.4",
+        "; Generated by SnapCAM Proto v0.4.5",
         `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
         "G21 ; Millimeter units",
         "G90 ; Absolute positioning",
@@ -679,7 +721,6 @@
       drawPreview();
     }
 
-    // AI解析
     $("analyzeBtn").addEventListener("click", async () => {
       const apiKey = $("apiKey").value.trim() || localStorage.getItem("snapcam_api_key") || "";
       if (!apiKey) {
@@ -696,18 +737,14 @@
 
       const prompt = `あなたは板金・CNC切断向けの図面解析AIです。手書きメモおよび正式作図の図面を読み取り、JSONのみを返してください。
 ルール:
-1. 無印の数字はmm単位。
-2. 穴の横位置 x は「図形全体の最左端（最も左にある辺・頂点）」からの水平距離として算出してください。
-3. コーナーR（例: R10, R20, 全R）が指定されている場合、該当頂点インデックス(0始まり)ごとの corner_radii 配列（要素数はouter_pointsと同じ、無指定は0）と、全体共通 all_corner_r を出力してください。
-4. 寸法線・中心線・引出線は寸法情報として扱い、外形線と混同しないでください。
-5. reading_notes には読み取った辺寸法・穴情報・R情報を日本語でわかりやすく記述してください。
+1. 原点(0,0)は最底辺の左側頂点とし、穴の x, y は基準点(0,0)からの距離として算出してください。
+2. 寸法線・中心線・引出線は寸法情報として扱い、外形線と混同しないでください。
+3. reading_notes には読み取った辺寸法・穴情報・R情報を日本語で記述してください。
 
 出力JSONスキーマ:
 {
   "reading_notes": "string",
   "outer_points": [{"x": number, "y": number}],
-  "corner_radii": [number],
-  "all_corner_r": number,
   "holes": [{"type": "circle", "cx": number, "cy": number, "d": number}]
 }`;
 
@@ -738,7 +775,6 @@
         const parsed = JSON.parse(rawText);
 
         $("readingNotes").textContent = parsed.reading_notes || "読み取りメモなし";
-        $("shapeType").value = "polygon";
 
         if (Array.isArray(parsed.outer_points) && parsed.outer_points.length >= 3) {
           $("pointsText").value = parsed.outer_points
@@ -746,49 +782,34 @@
             .join("\n");
         }
 
-        const ptCount = parsePoints($("pointsText").value).length;
-        const rArr = Array.isArray(parsed.corner_radii) ? parsed.corner_radii : [];
-        $("cornerRText").value = Array.from({ length: ptCount }, (_, i) => Number(rArr[i]) || 0).join("\n");
-        $("allCornerR").value = Number(parsed.all_corner_r) || 0;
-
-        if (Array.isArray(parsed.holes)) {
+        if (Array.isArray(parsed.holes) && parsed.holes.length > 0) {
+          const h0 = parsed.holes[0];
+          $("holeX").value = Number(h0.cx) || 0;
+          $("holeY").value = Number(h0.cy) || 0;
+          $("holeD").value = Number(h0.d) || 10;
           $("holesText").value = JSON.stringify(
             parsed.holes.map((h) => ({
               type: "circle",
               cx: Number(h.cx) || 0,
               cy: Number(h.cy) || 0,
-              d: Number(h.d) || 5
+              d: Number(h.d) || 10
             })),
             null,
             2
           );
         }
 
-        toggleShapeInputs();
         drawPreview();
         generateGCode();
-        $("statusMsg").textContent = `✅ 解析完了 (${model})！正規化とR反映を適用しました。`;
+        $("statusMsg").textContent = `✅ 解析完了 (${model})！`;
       } catch (err) {
         $("statusMsg").innerHTML = `<span class="warn">❌ 解析エラー: ${err.message}</span>`;
       }
     });
 
-    function toggleShapeInputs() {
-      const t = $("shapeType").value;
-      $("rectInputs").style.display = t === "rect" ? "grid" : "none";
-      $("circleInputs").style.display = t === "circle" ? "grid" : "none";
-      $("polygonInputs").style.display = t === "polygon" ? "block" : "none";
-    }
-
-    ["shapeType", "allCornerR", "autoNormalize", "rectW", "rectH", "circleD", "pointsText", "cornerRText", "holesText", "kerfWidth"].forEach((id) => {
-      $(id).addEventListener("input", () => {
-        toggleShapeInputs();
-        drawPreview();
-      });
-      $(id).addEventListener("change", () => {
-        toggleShapeInputs();
-        drawPreview();
-      });
+    ["pointsText", "holesText", "kerfWidth"].forEach((id) => {
+      $(id).addEventListener("input", drawPreview);
+      $(id).addEventListener("change", drawPreview);
     });
 
     $("genGcodeBtn").addEventListener("click", generateGCode);
@@ -801,8 +822,8 @@
       }
     });
 
-    toggleShapeInputs();
-    drawPreview();
+    updateHint();
+    syncFromSteps();
     generateGCode();
   </script>
 </body>
