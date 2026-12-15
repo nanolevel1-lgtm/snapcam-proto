@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.12</title>
+  <title>SnapCAM Proto v0.4.13</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -190,7 +190,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.12</h1>
+      <h1>SnapCAM Proto v0.4.13</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに方向・斜め(ΔX,ΔY)・R（外/内）・C面取り・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
@@ -439,11 +439,6 @@
         state.cMode = false;
         state.activeDir = btn.dataset.dir;
         updateHint();
-        if (state.activeDir === "DIAG") {
-          $("diagDx").focus();
-        } else {
-          $("stepValueInput").focus();
-        }
       });
     });
 
@@ -451,14 +446,12 @@
       state.rMode = !state.rMode;
       if (state.rMode) state.cMode = false;
       updateHint();
-      $("stepValueInput").focus();
     });
 
     $("cModeBtn").addEventListener("click", () => {
       state.cMode = !state.cMode;
       if (state.cMode) state.rMode = false;
       updateHint();
-      $("stepValueInput").focus();
     });
 
     $("rOutBtn").addEventListener("click", () => {
@@ -478,14 +471,6 @@
       return { x: -1, y: 0 };
     }
 
-    function quadBezier(p0, p1, p2, t) {
-      const mt = 1 - t;
-      return {
-        x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
-        y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y
-      };
-    }
-
     function getStepDelta(s) {
       if (s.kind === "diag") {
         return { dx: Number(s.dx) || 0, dy: Number(s.dy) || 0 };
@@ -493,6 +478,35 @@
       const v = dirVec(s.dir || "R");
       const len = Number(s.len) || 0;
       return { dx: v.x * len, dy: v.y * len };
+    }
+
+    // コーナー頂点(nx, ny)に対し、半径rの正確な円弧（外=膨らみ／内=えぐり）を生成
+    function buildCornerArcPoints(p0, p2, corner, r, rDir, segs = 16) {
+      const pts = [];
+      const cx = corner.x;
+      const cy = corner.y;
+
+      const ang0 = Math.atan2(p0.y - cy, p0.x - cx);
+      let ang2 = Math.atan2(p2.y - cy, p2.x - cx);
+
+      // 最短角度差を計算（-PI 〜 PI）
+      let diff = ang2 - ang0;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      // rDir === "in" なら反対側へ回り込む円弧にする
+      if (rDir === "in") {
+        diff = diff >= 0 ? diff - Math.PI * 2 : diff + Math.PI * 2;
+      }
+
+      for (let i = 0; i <= segs; i++) {
+        const a = ang0 + (diff * i) / segs;
+        pts.push({
+          x: cx + Math.cos(a) * r,
+          y: cy + Math.sin(a) * r
+        });
+      }
+      return pts;
     }
 
     function buildPointsFromSteps(steps) {
@@ -523,42 +537,16 @@
             const u2y = d2.dy / len2;
 
             if (cReq > 0) {
-              const c = Math.min(cReq, len1 * 0.85, len2 * 0.85);
+              const c = Math.min(cReq, len1 * 0.8, len2 * 0.8);
               pts.push({ x: nx + u1x * c, y: ny + u1y * c });
               pts.push({ x: nx + u2x * c, y: ny + u2y * c });
             } else if (rReq > 0) {
-              const dot = u1x * u2x + u1y * u2y;
-              const r = Math.min(rReq, len1 * 0.85, len2 * 0.85);
+              const r = Math.min(rReq, len1 * 0.8, len2 * 0.8);
               const p0 = { x: nx + u1x * r, y: ny + u1y * r };
               const p2 = { x: nx + u2x * r, y: ny + u2y * r };
-
-              if (Math.abs(dot) < 1e-4) {
-                // 外積で時計回り(CW)か反時計回り(CCW)かを判定し、外(out)/内(in)の向きを決定
-                const cross = (d1.dx * d2.dy - d1.dy * d2.dx);
-                const isCW = cross < 0;
-                const mid = { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 };
-                const toCorner = { x: nx - mid.x, y: ny - mid.y };
-                const dLen = Math.max(1e-6, Math.hypot(toCorner.x, toCorner.y));
-                const dirSign = (s.rDir === "in" ? -1 : 1) * (isCW ? 1 : -1);
-                const sagitta = r * (1 - Math.SQRT1_2);
-
-                const peak = {
-                  x: mid.x + (toCorner.x / dLen) * sagitta * dirSign,
-                  y: mid.y + (toCorner.y / dLen) * sagitta * dirSign
-                };
-
-                const p1Ctrl = {
-                  x: 2 * peak.x - 0.5 * (p0.x + p2.x),
-                  y: 2 * peak.y - 0.5 * (p0.y + p2.y)
-                };
-
-                const segs = 16;
-                for (let k = 0; k <= segs; k++) {
-                  pts.push(quadBezier(p0, p1Ctrl, p2, k / segs));
-                }
-              } else {
-                pts.push(p0);
-                pts.push(p2);
+              const arcPts = buildCornerArcPoints(p0, p2, { x: nx, y: ny }, r, s.rDir || "out", 16);
+              for (const ap of arcPts) {
+                pts.push(ap);
               }
             }
           } else {
@@ -647,7 +635,6 @@
 
       $("stepValueInput").value = "";
       syncFromSteps();
-      $("stepValueInput").focus();
     }
 
     function commitDiagInput() {
@@ -672,7 +659,6 @@
       $("diagDy").value = "";
       syncFromSteps();
       $("statusMsg").textContent = `✅ 斜め (ΔX:${formatSigned(nDx)}, ΔY:${formatSigned(nDy)}) を追加しました。`;
-      $("diagDx").focus();
     }
 
     $("addStepBtn").addEventListener("click", commitStepInput);
@@ -974,7 +960,7 @@
       const cutPoints = offsetPolygon(points, halfKerf);
 
       const lines = [
-        "; Generated by SnapCAM Proto v0.4.12",
+        "; Generated by SnapCAM Proto v0.4.13",
         `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
         "G21 ; Millimeter units",
         "G90 ; Absolute positioning",
