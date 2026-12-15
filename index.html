@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.5</title>
+  <title>SnapCAM Proto v0.4.8</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -66,10 +66,14 @@
     button:hover { background: var(--accent-hover); }
     button.secondary { background: #334155; }
     button.secondary:hover { background: #475569; }
-    button.dir-btn { background: #1d4ed8; }
+    button.ok-btn { background: #16a34a; }
+    button.ok-btn:hover { background: #15803d; }
+    button.dir-btn { background: #1d4ed8; padding: 12px 6px; font-size: 1rem; }
     button.dir-btn.active { background: #16a34a; outline: 2px solid #86efac; }
     button.r-btn { background: #b45309; }
-    button.r-btn:hover { background: #d97706; }
+    button.r-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
+    button.rdir-btn { background: #334155; padding: 9px 10px; font-size: 0.9rem; }
+    button.rdir-btn.active { background: #d97706; outline: 2px solid #fde68a; }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
@@ -80,13 +84,19 @@
       margin-top: 8px;
     }
     .step-box {
-      display: flex;
+      display: grid;
+      grid-template-columns: 1fr auto auto;
       gap: 8px;
       margin-top: 10px;
       align-items: center;
     }
-    .step-box input { flex: 1; }
-    .step-box button { width: auto; padding: 10px 16px; }
+    .step-box button { width: auto; padding: 11px 14px; white-space: nowrap; }
+    .rdir-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
     .step-list {
       background: var(--panel-2);
       border: 1px solid var(--border);
@@ -94,7 +104,7 @@
       padding: 10px;
       margin-top: 10px;
       font-size: 0.88rem;
-      min-height: 44px;
+      min-height: 46px;
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
@@ -133,9 +143,9 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.5</h1>
+      <h1>SnapCAM Proto v0.4.8</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
-        原点（最底辺の左端 0,0）から時計回りに方向入力・R指定・穴(x,y)指定 → カーフ補正付きGコード生成
+        原点（最底辺の左端 0,0）から時計回りに方向入力・R（外/内）指定・穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
     </div>
 
@@ -176,7 +186,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="previewCard">
       <h2>3. 仕上がり・ツールパス確認 ＆ 方向・数値入力</h2>
       <div class="preview-wrap">
         <canvas id="pathCanvas" width="520" height="420"></canvas>
@@ -189,7 +199,7 @@
       </div>
 
       <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
-        <label>時計回り 方向入力（原点 0,0 スタート：方向タッチ → 数値入力で追加）</label>
+        <label>時計回り 方向入力（原点 0,0 スタート：方向タッチ → 数値入力 → 追加）</label>
         <div class="dpad">
           <button type="button" class="dir-btn" data-dir="U">↑ 上</button>
           <button type="button" class="dir-btn" data-dir="R">→ 右</button>
@@ -198,12 +208,18 @@
         </div>
 
         <div class="step-box">
-          <input id="stepValueInput" type="number" step="0.1" placeholder="寸法 (mm) を入力（例: 10, 20）" />
+          <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm)" />
           <button id="addStepBtn" type="button">追加</button>
-          <button id="rModeBtn" type="button" class="r-btn">R 半径入力</button>
+          <button id="rModeBtn" type="button" class="r-btn">R 半径</button>
         </div>
+
+        <div class="rdir-row">
+          <button type="button" id="rOutBtn" class="rdir-btn active" data-rdir="out">Rの向き：外（膨らみ）</button>
+          <button type="button" id="rInBtn" class="rdir-btn" data-rdir="in">Rの向き：内（えぐり）</button>
+        </div>
+
         <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px;">
-          選択中: <strong>↑ 上</strong>（数値を入れて「追加」または Enter）
+          選択中: <strong>↑ 上</strong>（数値を入れて「追加」／角Rを入れるときは「R 半径」を押して数値入力）
         </div>
 
         <div id="stepHistory" class="step-list"></div>
@@ -213,41 +229,44 @@
         </div>
       </div>
 
-      <div style="margin-top: 14px;">
-        <label for="pointsText">頂点座標（X,Y mm）— 方向入力と自動連動（直接編集も可）</label>
-        <textarea id="pointsText">0,0
-0,10
-20,10
-20,30
-60,30
-60,0</textarea>
-      </div>
-
       <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
         <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm）</label>
         <div class="grid-3">
           <div>
             <label for="holeX">穴 x (mm)</label>
-            <input id="holeX" type="number" step="0.1" value="30" />
+            <input id="holeX" type="number" step="0.1" inputmode="decimal" placeholder="例: 30" />
           </div>
           <div>
             <label for="holeY">穴 y (mm)</label>
-            <input id="holeY" type="number" step="0.1" value="15" />
+            <input id="holeY" type="number" step="0.1" inputmode="decimal" placeholder="例: 60" />
           </div>
           <div>
             <label for="holeD">穴径 Φ (mm)</label>
-            <input id="holeD" type="number" step="0.1" value="10" />
+            <input id="holeD" type="number" step="0.1" inputmode="decimal" placeholder="例: 7" />
           </div>
         </div>
         <div class="row-actions">
           <button id="applyHoleBtn" type="button" class="secondary">この穴位置を反映</button>
+          <button id="clearHoleBtn" type="button" class="secondary">穴なしにする</button>
         </div>
-        <label for="holesText" style="margin-top: 10px;">穴リスト（JSON配列）</label>
-        <textarea id="holesText" style="min-height: 68px;">[{"type":"circle","cx":30,"cy":15,"d":10}]</textarea>
       </div>
+
+      <div class="row-actions" style="margin-top: 14px;">
+        <button id="finishInputBtn" type="button" class="ok-btn">✅ 入力完了 → Gコードを生成する</button>
+      </div>
+
+      <details style="margin-top: 12px;">
+        <summary style="cursor: pointer; color: var(--muted); font-size: 0.88rem;">頂点座標・穴JSONの詳細を確認/直接編集</summary>
+        <div style="margin-top: 8px;">
+          <label for="pointsText">頂点座標（X,Y mm）</label>
+          <textarea id="pointsText"></textarea>
+          <label for="holesText" style="margin-top: 8px;">穴リスト（JSON配列）</label>
+          <textarea id="holesText" style="min-height: 68px;">[]</textarea>
+        </div>
+      </details>
     </div>
 
-    <div class="card">
+    <div class="card" id="gcodeCard">
       <h2>4. 加工条件 ＆ Gコード出力</h2>
       <div class="grid-3">
         <div>
@@ -280,14 +299,8 @@
       imageMime: "image/jpeg",
       activeDir: "U",
       rMode: false,
-      // 各ステップ: { type: "move", dir: "U"|"R"|"D"|"L", len: number, rAfter: number }
-      steps: [
-        { type: "move", dir: "U", len: 10, rAfter: 0 },
-        { type: "move", dir: "R", len: 20, rAfter: 0 },
-        { type: "move", dir: "U", len: 20, rAfter: 0 },
-        { type: "move", dir: "R", len: 40, rAfter: 0 },
-        { type: "move", dir: "D", len: 50, rAfter: 0 }
-      ]
+      rDir: "out", // "out"（外：膨らみ） | "in"（内：えぐり）
+      steps: []
     };
 
     const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左" };
@@ -321,13 +334,16 @@
       const btns = document.querySelectorAll(".dir-btn");
       btns.forEach((b) => b.classList.toggle("active", !state.rMode && b.dataset.dir === state.activeDir));
       $("rModeBtn").classList.toggle("active", state.rMode);
+      $("rOutBtn").classList.toggle("active", state.rDir === "out");
+      $("rInBtn").classList.toggle("active", state.rDir === "in");
 
+      const rDirText = state.rDir === "out" ? "外（膨らみ）" : "内（えぐり）";
       if (state.rMode) {
-        $("inputHint").innerHTML = '角R入力モード: <strong>R半径 (mm)</strong> を入れて「追加」または Enter（<strong>※辺の長さは変わりません</strong>）';
-        $("stepValueInput").placeholder = "角R 半径 (mm) を入力（例: 5）";
+        $("inputHint").innerHTML = `角R入力モード（<strong>${rDirText}</strong>）: <strong>R半径 (mm)</strong> を入れて「追加」（※辺の長さは変わりません）`;
+        $("stepValueInput").placeholder = `R半径 (${state.rDir === "out" ? "外" : "内"})`;
       } else {
-        $("inputHint").innerHTML = `選択中: <strong>${dirLabel[state.activeDir]}</strong>（寸法 mm を入れて「追加」または Enter）`;
-        $("stepValueInput").placeholder = `${dirLabel[state.activeDir]} の寸法 (mm) を入力`;
+        $("inputHint").innerHTML = `選択中: <strong>${dirLabel[state.activeDir]}</strong> ／ Rの向き: <strong>${rDirText}</strong>`;
+        $("stepValueInput").placeholder = "寸法 (mm)";
       }
     }
 
@@ -346,8 +362,35 @@
       $("stepValueInput").focus();
     });
 
-    // ステップ列から頂点列を生成（R半径は各辺の入力寸法 len に一切影響しない）
+    $("rOutBtn").addEventListener("click", () => {
+      state.rDir = "out";
+      updateHint();
+    });
+
+    $("rInBtn").addEventListener("click", () => {
+      state.rDir = "in";
+      updateHint();
+    });
+
+    function dirVec(dir) {
+      if (dir === "U") return { x: 0, y: 1 };
+      if (dir === "D") return { x: 0, y: -1 };
+      if (dir === "R") return { x: 1, y: 0 };
+      return { x: -1, y: 0 };
+    }
+
+    function quadBezier(p0, p1, p2, t) {
+      const mt = 1 - t;
+      return {
+        x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
+        y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y
+      };
+    }
+
+    // ステップ列から頂点列を生成
+    // ユーザーが指定した rDir（"out" = 外へ膨らみ / "in" = 内へえぐり）に従って角Rを反映
     function buildPointsFromSteps(steps) {
+      if (!steps || steps.length === 0) return [];
       const pts = [{ x: 0, y: 0 }];
       let cx = 0;
       let cy = 0;
@@ -355,40 +398,46 @@
       for (let i = 0; i < steps.length; i++) {
         const s = steps[i];
         const len = Number(s.len) || 0;
-        let nx = cx;
-        let ny = cy;
-        if (s.dir === "U") ny += len;
-        if (s.dir === "D") ny -= len;
-        if (s.dir === "R") nx += len;
-        if (s.dir === "L") nx -= len;
+        const v1 = dirVec(s.dir);
+        const nx = cx + v1.x * len;
+        const ny = cy + v1.y * len;
 
-        // rAfter が指定されている場合、辺の長さ（nx, ny 到達寸法）は変えずにコーナー付近を丸め点展開
-        const r = Number(s.rAfter) || 0;
-        if (r > 0 && i + 1 < steps.length) {
-          const nextDir = steps[i + 1].dir;
-          const v1x = cx - nx;
-          const v1y = cy - ny;
-          let v2x = 0, v2y = 0;
-          if (nextDir === "U") v2y = 1;
-          if (nextDir === "D") v2y = -1;
-          if (nextDir === "R") v2x = 1;
-          if (nextDir === "L") v2x = -1;
+        const rReq = Number(s.rAfter) || 0;
+        if (rReq > 0 && i + 1 < steps.length) {
+          const nextStep = steps[i + 1];
+          const nextLen = Number(nextStep.len) || 0;
+          const v2 = dirVec(nextStep.dir);
 
-          const l1 = Math.hypot(v1x, v1y) || 1;
-          const trim1 = Math.min(r, l1 * 0.4);
-          const pStartArc = { x: nx + (v1x / l1) * trim1, y: ny + (v1y / l1) * trim1 };
-          const pEndArc = { x: nx + v2x * trim1, y: ny + v2y * trim1 };
+          const dot = v1.x * v2.x + v1.y * v2.y;
+          if (Math.abs(dot) < 1e-4 && len > 0 && nextLen > 0) {
+            const r = Math.min(rReq, len * 0.45, nextLen * 0.45);
+            const p0 = { x: nx - v1.x * r, y: ny - v1.y * r };
+            const p2 = { x: nx + v2.x * r, y: ny + v2.y * r };
 
-          pts.push(pStartArc);
-          const midAng = Math.atan2(
-            (pStartArc.y - ny) + (pEndArc.y - ny),
-            (pStartArc.x - nx) + (pEndArc.x - nx)
-          );
-          pts.push({
-            x: nx + Math.cos(midAng) * trim1 * 0.85,
-            y: ny + Math.sin(midAng) * trim1 * 0.85
-          });
-          pts.push(pEndArc);
+            // 弦の中点から角頂点へ向かうベクトル（outならこちら側へ膨らみ、inなら逆側へえぐる）
+            const mid = { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 };
+            const toCorner = { x: nx - mid.x, y: ny - mid.y };
+            const dLen = Math.max(1e-6, Math.hypot(toCorner.x, toCorner.y));
+            const dirSign = s.rDir === "in" ? -1 : 1;
+            const sagitta = r * (1 - Math.SQRT1_2);
+
+            const peak = {
+              x: mid.x + (toCorner.x / dLen) * sagitta * dirSign,
+              y: mid.y + (toCorner.y / dLen) * sagitta * dirSign
+            };
+
+            const p1Ctrl = {
+              x: 2 * peak.x - 0.5 * (p0.x + p2.x),
+              y: 2 * peak.y - 0.5 * (p0.y + p2.y)
+            };
+
+            const segs = 16;
+            for (let k = 0; k <= segs; k++) {
+              pts.push(quadBezier(p0, p1Ctrl, p2, k / segs));
+            }
+          } else {
+            pts.push({ x: nx, y: ny });
+          }
         } else {
           pts.push({ x: nx, y: ny });
         }
@@ -397,7 +446,6 @@
         cy = ny;
       }
 
-      // 最底辺の左側頂点 (0,0) へ閉じる
       if (pts.length > 1) {
         const last = pts[pts.length - 1];
         if (Math.hypot(last.x, last.y) > 1e-6) {
@@ -407,22 +455,22 @@
       return pts;
     }
 
+    function roundNum(v) {
+      return Math.round(v * 1000) / 1000;
+    }
+
     function syncFromSteps() {
       const pts = buildPointsFromSteps(state.steps);
       $("pointsText").value = pts.map((p) => `${roundNum(p.x)},${roundNum(p.y)}`).join("\n");
 
       $("stepHistory").innerHTML = state.steps.length === 0
-        ? '<span style="color: var(--muted);">原点 (0,0) のみ。方向ボタンを押して数値を追加してください。</span>'
+        ? '<span style="color: var(--muted);">原点 (0,0) からスタートします。上の方向ボタンをタッチして寸法を入れてください。</span>'
         : state.steps.map((s, idx) => {
-            const rTag = s.rAfter > 0 ? ` [R${s.rAfter}]` : "";
+            const rTag = s.rAfter > 0 ? ` [R${s.rAfter}:${s.rDir === "in" ? "内" : "外"}]` : "";
             return `<span class="step-chip">#${idx + 1} ${dirLabel[s.dir]} ${s.len}${rTag}</span>`;
           }).join("");
 
       drawPreview();
-    }
-
-    function roundNum(v) {
-      return Math.round(v * 1000) / 1000;
     }
 
     function commitStepInput() {
@@ -437,12 +485,14 @@
           $("statusMsg").innerHTML = '<span class="warn">⚠️ 先に辺の方向と寸法を追加してください。</span>';
           return;
         }
-        state.steps[state.steps.length - 1].rAfter = raw;
+        const lastStep = state.steps[state.steps.length - 1];
+        lastStep.rAfter = raw;
+        lastStep.rDir = state.rDir;
         state.rMode = false;
         updateHint();
-        $("statusMsg").textContent = `✅ 直前の角に R${raw} を設定しました（辺寸法はそのまま維持）。`;
+        $("statusMsg").textContent = `✅ 角に R${raw}（${state.rDir === "in" ? "内" : "外"}）を設定しました（辺の寸法は変わりません）。`;
       } else {
-        state.steps.push({ type: "move", dir: state.activeDir, len: raw, rAfter: 0 });
+        state.steps.push({ type: "move", dir: state.activeDir, len: raw, rAfter: 0, rDir: state.rDir });
         $("statusMsg").textContent = `✅ ${dirLabel[state.activeDir]} ${raw}mm を追加しました。`;
       }
 
@@ -469,6 +519,7 @@
       state.rMode = false;
       updateHint();
       syncFromSteps();
+      $("gcodeOutput").value = "";
     });
 
     function parsePointsText(text) {
@@ -500,10 +551,24 @@
     }
 
     $("applyHoleBtn").addEventListener("click", () => {
-      const cx = parseFloat($("holeX").value) || 0;
-      const cy = parseFloat($("holeY").value) || 0;
-      const d = Math.max(0.5, parseFloat($("holeD").value) || 10);
+      const cx = parseFloat($("holeX").value);
+      const cy = parseFloat($("holeY").value);
+      const d = parseFloat($("holeD").value);
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(d) || d <= 0) {
+        $("statusMsg").innerHTML = '<span class="warn">⚠️ 穴の x, y, 直径 Φ を正しく入力してください。</span>';
+        return;
+      }
       $("holesText").value = JSON.stringify([{ type: "circle", cx, cy, d }], null, 2);
+      $("statusMsg").textContent = `✅ 穴（x:${cx}, y:${cy}, Φ${d}）を反映しました。`;
+      drawPreview();
+    });
+
+    $("clearHoleBtn").addEventListener("click", () => {
+      $("holeX").value = "";
+      $("holeY").value = "";
+      $("holeD").value = "";
+      $("holesText").value = "[]";
+      $("statusMsg").textContent = "✅ 穴をクリアしました。";
       drawPreview();
     });
 
@@ -519,15 +584,26 @@
 
     function offsetPolygon(points, offset) {
       if (points.length < 3 || Math.abs(offset) < 1e-6) return points.slice();
-      const ccw = signedArea(points) >= 0;
+      const clean = [];
+      for (const p of points) {
+        if (clean.length === 0 || Math.hypot(p.x - clean[clean.length - 1].x, p.y - clean[clean.length - 1].y) > 1e-5) {
+          clean.push(p);
+        }
+      }
+      if (clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) < 1e-5) {
+        clean.pop();
+      }
+      if (clean.length < 3) return clean;
+
+      const ccw = signedArea(clean) >= 0;
       const sign = ccw ? 1 : -1;
-      const n = points.length;
+      const n = clean.length;
       const out = [];
 
       for (let i = 0; i < n; i++) {
-        const prev = points[(i - 1 + n) % n];
-        const curr = points[i];
-        const next = points[(i + 1) % n];
+        const prev = clean[(i - 1 + n) % n];
+        const curr = clean[i];
+        const next = clean[(i + 1) % n];
 
         const e1x = curr.x - prev.x;
         const e1y = curr.y - prev.y;
@@ -597,7 +673,6 @@
         sy: canvas.height - pad - (y - minY) * scale
       });
 
-      // 設計寸法（青）
       if (points.length >= 2) {
         ctx.strokeStyle = "#38bdf8";
         ctx.lineWidth = 2;
@@ -609,7 +684,6 @@
         ctx.stroke();
       }
 
-      // 切断パス（緑）
       if (cutPoints.length >= 3) {
         ctx.strokeStyle = "#22c55e";
         ctx.lineWidth = 2;
@@ -622,7 +696,6 @@
         ctx.stroke();
       }
 
-      // 穴と早送りG0（赤点線）
       let cur = toScreen(0, 0);
       const origin = toScreen(0, 0);
 
@@ -661,7 +734,6 @@
         ctx.setLineDash([]);
       }
 
-      // 原点（黄）
       ctx.fillStyle = "#facc15";
       ctx.beginPath();
       ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2);
@@ -678,7 +750,7 @@
       const cutPoints = offsetPolygon(points, halfKerf);
 
       const lines = [
-        "; Generated by SnapCAM Proto v0.4.5",
+        "; Generated by SnapCAM Proto v0.4.8",
         `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
         "G21 ; Millimeter units",
         "G90 ; Absolute positioning",
@@ -721,6 +793,18 @@
       drawPreview();
     }
 
+    $("finishInputBtn").addEventListener("click", () => {
+      const cx = parseFloat($("holeX").value);
+      const cy = parseFloat($("holeY").value);
+      const d = parseFloat($("holeD").value);
+      if (Number.isFinite(cx) && Number.isFinite(cy) && Number.isFinite(d) && d > 0) {
+        $("holesText").value = JSON.stringify([{ type: "circle", cx, cy, d }], null, 2);
+      }
+      generateGCode();
+      $("gcodeCard").scrollIntoView({ behavior: "smooth" });
+      $("statusMsg").textContent = "✅ 入力完了：プレビュー更新＆Gコードを生成しました。";
+    });
+
     $("analyzeBtn").addEventListener("click", async () => {
       const apiKey = $("apiKey").value.trim() || localStorage.getItem("snapcam_api_key") || "";
       if (!apiKey) {
@@ -737,14 +821,14 @@
 
       const prompt = `あなたは板金・CNC切断向けの図面解析AIです。手書きメモおよび正式作図の図面を読み取り、JSONのみを返してください。
 ルール:
-1. 原点(0,0)は最底辺の左側頂点とし、穴の x, y は基準点(0,0)からの距離として算出してください。
+1. 原点(0,0)は最底辺の左側頂点とし、時計回りの方向ステップ(dir: "U"|"R"|"D"|"L", len: number, r_after: number, r_dir: "out"|"in")と穴の x, y(基準点0,0からの距離)を抽出してください。
 2. 寸法線・中心線・引出線は寸法情報として扱い、外形線と混同しないでください。
 3. reading_notes には読み取った辺寸法・穴情報・R情報を日本語で記述してください。
 
 出力JSONスキーマ:
 {
   "reading_notes": "string",
-  "outer_points": [{"x": number, "y": number}],
+  "steps": [{"dir": "U"|"R"|"D"|"L", "len": number, "r_after": number, "r_dir": "out"|"in"}],
   "holes": [{"type": "circle", "cx": number, "cy": number, "d": number}]
 }`;
 
@@ -776,10 +860,15 @@
 
         $("readingNotes").textContent = parsed.reading_notes || "読み取りメモなし";
 
-        if (Array.isArray(parsed.outer_points) && parsed.outer_points.length >= 3) {
-          $("pointsText").value = parsed.outer_points
-            .map((p) => `${Number(p.x) || 0},${Number(p.y) || 0}`)
-            .join("\n");
+        if (Array.isArray(parsed.steps) && parsed.steps.length >= 3) {
+          state.steps = parsed.steps.map((st) => ({
+            type: "move",
+            dir: ["U", "R", "D", "L"].includes(st.dir) ? st.dir : "R",
+            len: Number(st.len) || 0,
+            rAfter: Number(st.r_after) || 0,
+            rDir: st.r_dir === "in" ? "in" : "out"
+          }));
+          syncFromSteps();
         }
 
         if (Array.isArray(parsed.holes) && parsed.holes.length > 0) {
@@ -824,7 +913,6 @@
 
     updateHint();
     syncFromSteps();
-    generateGCode();
   </script>
 </body>
 </html>
