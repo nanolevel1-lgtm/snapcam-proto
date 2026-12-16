@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.21</title>
+  <title>SnapCAM Proto v0.4.22</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -201,7 +201,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.21</h1>
+      <h1>SnapCAM Proto v0.4.22</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・外R・内R・C面取りボタンで即作図反映」・複数穴(x,y)指定
       </div>
@@ -379,7 +379,8 @@
         pendingMod: null, // "out" | "in" | "c" | null
         steps: [],
         actionLog: [],
-        holes: []
+        holes: [],
+        manualPointsOverride: null
       };
 
       const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左", DIAG: "⟋ 斜め" };
@@ -414,6 +415,14 @@
         };
         reader.readAsDataURL(file);
       });
+
+      function readNumericInput(el) {
+        if (!el) return NaN;
+        const v = el.valueAsNumber;
+        if (Number.isFinite(v)) return v;
+        const parsed = parseFloat(String(el.value || "").trim());
+        return Number.isFinite(parsed) ? parsed : NaN;
+      }
 
       function updateHint() {
         $("rOutBtn").classList.toggle("active", state.pendingMod === "out");
@@ -456,14 +465,15 @@
           lastStep.rAfter = 0;
         } else {
           lastStep.rAfter = val;
-          lastStep.rDir = mode; // "out" | "in"
+          lastStep.rDir = mode;
           lastStep.cAfter = 0;
         }
+        state.manualPointsOverride = null;
         return true;
       }
 
       function handleModButton(mode, labelText) {
-        const raw = parseFloat($("stepValueInput").value);
+        const raw = readNumericInput($("stepValueInput"));
         if (Number.isFinite(raw) && raw > 0) {
           if (applyModToLastStep(mode, raw)) {
             $("stepValueInput").value = "";
@@ -508,13 +518,14 @@
             return;
           }
 
-          const raw = parseFloat($("stepValueInput").value);
+          const raw = readNumericInput($("stepValueInput"));
           if (!Number.isFinite(raw) || raw <= 0) {
             $("statusMsg").innerHTML = `<span class="warn">⚠️ ${dirLabel[dir]} を押す前に、0より大きい寸法 (mm) を入力してください。</span>`;
             $("stepValueInput").focus();
             return;
           }
 
+          state.manualPointsOverride = null;
           state.steps.push({
             kind: "ortho",
             dir,
@@ -528,7 +539,7 @@
           $("stepValueInput").value = "";
           updateHint();
           syncFromSteps();
-          $("statusMsg").textContent = `✅ ${dirLabel[dir]} ${raw}mm を作図に反映しました。`;
+          $("statusMsg").textContent = `✅ ${dirLabel[dir]} ${raw}mm を作図に反映しました（現在 ${state.steps.length} 本目）。`;
         });
       });
 
@@ -536,7 +547,7 @@
         if (e.key === "Enter") {
           e.preventDefault();
           if (!state.pendingMod) return;
-          const raw = parseFloat($("stepValueInput").value);
+          const raw = readNumericInput($("stepValueInput"));
           if (!Number.isFinite(raw) || raw <= 0) return;
           const modeName = state.pendingMod === "out" ? "外R（膨らみ）" : state.pendingMod === "in" ? "内R（えぐり）" : "C面取り";
           if (applyModToLastStep(state.pendingMod, raw)) {
@@ -550,8 +561,8 @@
       });
 
       function commitDiagInput() {
-        const dx = parseFloat($("diagDx").value);
-        const dy = parseFloat($("diagDy").value);
+        const dx = readNumericInput($("diagDx"));
+        const dy = readNumericInput($("diagDy"));
         const nDx = Number.isFinite(dx) ? dx : 0;
         const nDy = Number.isFinite(dy) ? dy : 0;
         if (Math.hypot(nDx, nDy) <= 0) {
@@ -559,6 +570,7 @@
           return;
         }
 
+        state.manualPointsOverride = null;
         state.steps.push({
           kind: "diag",
           dx: nDx,
@@ -694,6 +706,13 @@
         return pts;
       }
 
+      function getCurrentPoints() {
+        if (Array.isArray(state.manualPointsOverride) && state.manualPointsOverride.length > 0) {
+          return state.manualPointsOverride;
+        }
+        return buildPointsFromSteps(state.steps);
+      }
+
       function roundNum(v) {
         return Math.round(v * 1000) / 1000;
       }
@@ -726,6 +745,7 @@
 
       $("undoStepBtn").addEventListener("click", () => {
         if (state.actionLog.length === 0) return;
+        state.manualPointsOverride = null;
         const lastAction = state.actionLog.pop();
         if (lastAction.type === "mod") {
           const target = state.steps[lastAction.stepIndex];
@@ -745,6 +765,7 @@
       $("clearStepBtn").addEventListener("click", () => {
         state.steps = [];
         state.actionLog = [];
+        state.manualPointsOverride = null;
         state.pendingMod = null;
         updateHint();
         syncFromSteps();
@@ -814,9 +835,9 @@
       }
 
       $("addHoleBtn").addEventListener("click", () => {
-        const cx = parseFloat($("holeX").value);
-        const cy = parseFloat($("holeY").value);
-        const d = parseFloat($("holeD").value);
+        const cx = readNumericInput($("holeX"));
+        const cy = readNumericInput($("holeY"));
+        const d = readNumericInput($("holeD"));
         if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(d) || d <= 0) {
           $("statusMsg").innerHTML = '<span class="warn">⚠️ 穴の x, y, 直径 Φ を正しく入力してください。</span>';
           return;
@@ -838,4 +859,205 @@
       $("clearHoleBtn").addEventListener("click", () => {
         state.holes = [];
         renderHolesUI();
-        drawPreview
+        drawPreview();
+        $("statusMsg").textContent = "✅ すべての穴を取消しました。";
+      });
+
+      function signedArea(pts) {
+        let area = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          area += (a.x * b.y - b.x * a.y);
+        }
+        return area / 2;
+      }
+
+      function offsetPolygon(points, offset) {
+        if (points.length < 3 || Math.abs(offset) < 1e-6) return points.slice();
+        const clean = [];
+        for (const p of points) {
+          if (clean.length === 0 || Math.hypot(p.x - clean[clean.length - 1].x, p.y - clean[clean.length - 1].y) > 1e-5) {
+            clean.push(p);
+          }
+        }
+        if (clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) < 1e-5) {
+          clean.pop();
+        }
+        if (clean.length < 3) return clean;
+
+        const ccw = signedArea(clean) >= 0;
+        const sign = ccw ? 1 : -1;
+        const n = clean.length;
+        const out = [];
+
+        for (let i = 0; i < n; i++) {
+          const prev = clean[(i - 1 + n) % n];
+          const curr = clean[i];
+          const next = clean[(i + 1) % n];
+
+          const e1x = curr.x - prev.x;
+          const e1y = curr.y - prev.y;
+          const e2x = next.x - curr.x;
+          const e2y = next.y - curr.y;
+
+          const l1 = Math.hypot(e1x, e1y) || 1;
+          const l2 = Math.hypot(e2x, e2y) || 1;
+
+          const n1x = sign * (e1y / l1);
+          const n1y = sign * (-e1x / l1);
+          const n2x = sign * (e2y / l2);
+          const n2y = sign * (-e2x / l2);
+
+          const bx = n1x + n2x;
+          const by = n1y + n2y;
+          const bLen = Math.hypot(bx, by);
+          if (bLen < 1e-6) {
+            out.push({ x: curr.x + n1x * offset, y: curr.y + n1y * offset });
+            continue;
+          }
+          const cosHalf = Math.max(0.4, (bx / bLen) * n1x + (by / bLen) * n1y);
+          const miter = Math.min(offset / cosHalf, Math.abs(offset) * 2.2);
+          out.push({
+            x: curr.x + (bx / bLen) * miter,
+            y: curr.y + (by / bLen) * miter
+          });
+        }
+        return out;
+      }
+
+      function drawPreview() {
+        const canvas = $("pathCanvas");
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= canvas.width; x += 20) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+        for (let y = 0; y <= canvas.height; y += 20) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        const points = getCurrentPoints();
+        const holes = state.holes;
+        const kerf = Math.max(0, readNumericInput($("kerfWidth")) || 0);
+        const halfKerf = kerf / 2;
+        const hasKerf = halfKerf > 1e-5;
+        const cutPoints = hasKerf && points.length >= 3 ? offsetPolygon(points, halfKerf) : points;
+
+        const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), ...holes.map((h) => h.cx), 0];
+        const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), ...holes.map((h) => h.cy), 0];
+        const maxX = Math.max(40, ...allX);
+        const maxY = Math.max(40, ...allY);
+        const minX = Math.min(-10, ...allX);
+        const minY = Math.min(-10, ...allY);
+
+        const pad = 40;
+        const spanX = Math.max(10, maxX - minX);
+        const spanY = Math.max(10, maxY - minY);
+        const scale = Math.min(
+          (canvas.width - pad * 2) / spanX,
+          (canvas.height - pad * 2) / spanY
+        );
+
+        const toScreen = (x, y) => ({
+          sx: pad + (x - minX) * scale,
+          sy: canvas.height - pad - (y - minY) * scale
+        });
+
+        if (points.length >= 2) {
+          ctx.strokeStyle = hasKerf ? "#38bdf8" : "#22c55e";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          points.forEach((p, idx) => {
+            const { sx, sy } = toScreen(p.x, p.y);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+
+          // 終点マーカーを表示してステップ追加を視覚的に分かりやすくする
+          const lastP = toScreen(points[points.length - 1].x, points[points.length - 1].y);
+          ctx.fillStyle = "#38bdf8";
+          ctx.beginPath();
+          ctx.arc(lastP.sx, lastP.sy, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (hasKerf && cutPoints.length >= 2) {
+          ctx.strokeStyle = "#22c55e";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          cutPoints.forEach((p, idx) => {
+            const { sx, sy } = toScreen(p.x, p.y);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+
+        let cur = toScreen(0, 0);
+        const origin = toScreen(0, 0);
+
+        holes.forEach((h) => {
+          const innerR = Math.max(0.5, h.d / 2 - halfKerf);
+          const startPt = toScreen(h.cx + innerR, h.cy);
+          const centerPt = toScreen(h.cx, h.cy);
+
+          ctx.strokeStyle = "#ef4444";
+          ctx.setLineDash([5, 4]);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cur.sx, cur.sy);
+          ctx.lineTo(startPt.sx, startPt.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.strokeStyle = "#22c55e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(centerPt.sx, centerPt.sy, innerR * scale, 0, Math.PI * 2);
+          ctx.stroke();
+
+          cur = startPt;
+        });
+
+        if (cutPoints.length > 0 && holes.length > 0) {
+          const firstOuter = toScreen(cutPoints[0].x, cutPoints[0].y);
+          ctx.strokeStyle = "#ef4444";
+          ctx.setLineDash([5, 4]);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cur.sx, cur.sy);
+          ctx.lineTo(firstOuter.sx, firstOuter.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function generateGCode() {
+        const points = getCurrentPoints();
+        const holes = state.holes;
+        const kerf = Math.max(0, readNumericInput($("kerfWidth")) || 0);
+        const halfKerf = kerf / 2;
+        const feed = Math.max(100, readNumericInput($("feedRate")) || 1800);
+        const pierce = Math.max(0, readNumericInput($("pierceDelay")) || 0.5);
+        const cutPoints = halfKerf > 1e-5 && points.length >= 3 ? offsetPolygon(points, halfKerf) : points;
+
+        const lines = [
+          "; Generated by SnapCAM Proto v0.4.22",
+          `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
+          "G21 ; Millimeter units",
+          "G90 ; Absolute positioning",
+          "M5  ; Torch OFF",
+          "G0 X0.000 Y0.000"
+        ];
+
+        holes.forEach((h, idx) => {
+          const inner
