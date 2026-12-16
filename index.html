@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.23</title>
+  <title>SnapCAM Proto v0.4.25</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -72,10 +72,10 @@
     button.ok-btn:hover:not(:disabled) { background: #15803d; }
     button.dir-btn { background: #1d4ed8; padding: 14px 6px; font-size: 0.98rem; }
     button.dir-btn:active { background: #16a34a; transform: scale(0.98); }
-    button.r-out-btn { background: #b45309; padding: 11px 8px; font-size: 0.92rem; }
-    button.r-out-btn:hover:not(:disabled), button.r-out-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
-    button.r-in-btn { background: #92400e; padding: 11px 8px; font-size: 0.92rem; }
-    button.r-in-btn:hover:not(:disabled), button.r-in-btn.active { background: #d97706; outline: 2px solid #fde68a; }
+    button.r-cw-btn { background: #b45309; padding: 11px 8px; font-size: 0.92rem; }
+    button.r-cw-btn:hover:not(:disabled), button.r-cw-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
+    button.r-ccw-btn { background: #92400e; padding: 11px 8px; font-size: 0.92rem; }
+    button.r-ccw-btn:hover:not(:disabled), button.r-ccw-btn.active { background: #d97706; outline: 2px solid #fde68a; }
     button.c-btn { background: #0e7490; padding: 11px 8px; font-size: 0.92rem; }
     button.c-btn:hover:not(:disabled), button.c-btn.active { background: #0891b2; outline: 2px solid #a5f3fc; }
     button.del-btn {
@@ -201,9 +201,9 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.23</h1>
+      <h1>SnapCAM Proto v0.4.25</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
-        原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・外R・内R・C面取りボタンで即作図反映」・複数穴(x,y)指定
+        原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・時計回りR・反時計回りR・C面取りボタンで即作図反映」・複数穴(x,y)指定
       </div>
     </div>
 
@@ -245,7 +245,7 @@
     </div>
 
     <div class="card" id="previewCard">
-      <h2>3. 仕上がり・ツールパス確認 ＆ 寸法→方向/外R/内R/Cで即作図</h2>
+      <h2>3. 仕上がり・ツールパス確認 ＆ 寸法→方向/時計R/反時計R/Cで即作図</h2>
       <div class="preview-wrap">
         <canvas id="pathCanvas" width="520" height="420"></canvas>
       </div>
@@ -272,8 +272,8 @@
         </div>
 
         <div class="rc-row">
-          <button id="rOutBtn" type="button" class="r-out-btn">外R（膨らみ）</button>
-          <button id="rInBtn" type="button" class="r-in-btn">内R（えぐり）</button>
+          <button id="rCwBtn" type="button" class="r-cw-btn">↻ 時計回り R</button>
+          <button id="rCcwBtn" type="button" class="r-ccw-btn">↺ 反時計回り R</button>
           <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
         </div>
 
@@ -297,7 +297,7 @@
         </div>
 
         <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 8px;">
-          辺は <strong>↑→↓←</strong>、角Rは半径を入れて <strong>外R（膨らみ）</strong> または <strong>内R（えぐり）</strong>、面取りはC寸法を入れて <strong>C 面取り</strong> を押してください。
+          辺は <strong>↑→↓←</strong>、角Rは半径を入れて <strong>↻ 時計回り R</strong> または <strong>↺ 反時計回り R</strong>、面取りはC寸法を入れて <strong>C 面取り</strong> を押してください。
         </div>
 
         <div id="stepHistory" class="step-list"></div>
@@ -379,7 +379,7 @@
         imageBase64: null,
         imageMime: "image/jpeg",
         diagOpen: false,
-        pendingMod: null,
+        pendingMod: null, // "cw" | "ccw" | "c" | null
         steps: [],
         actionLog: [],
         holes: []
@@ -427,22 +427,22 @@
       });
 
       function updateHint() {
-        $("rOutBtn").classList.toggle("active", state.pendingMod === "out");
-        $("rInBtn").classList.toggle("active", state.pendingMod === "in");
+        $("rCwBtn").classList.toggle("active", state.pendingMod === "cw");
+        $("rCcwBtn").classList.toggle("active", state.pendingMod === "ccw");
         $("cModeBtn").classList.toggle("active", state.pendingMod === "c");
         $("diagInputArea").style.display = state.diagOpen ? "block" : "none";
 
-        if (state.pendingMod === "out") {
-          $("inputHint").innerHTML = "<strong>外R（膨らみ）</strong> 待機中：R半径を入力して「外R（膨らみ）」を押すか Enter で即反映します。";
-          $("stepValueInput").placeholder = "外R 半径 (mm) を入力";
-        } else if (state.pendingMod === "in") {
-          $("inputHint").innerHTML = "<strong>内R（えぐり）</strong> 待機中：R半径を入力して「内R（えぐり）」を押すか Enter で即反映します。";
-          $("stepValueInput").placeholder = "内R 半径 (mm) を入力";
+        if (state.pendingMod === "cw") {
+          $("inputHint").innerHTML = "<strong>↻ 時計回り R</strong> 待機中：R半径を入力して「↻ 時計回り R」を押すか Enter で即反映します。";
+          $("stepValueInput").placeholder = "時計回り R 半径 (mm) を入力";
+        } else if (state.pendingMod === "ccw") {
+          $("inputHint").innerHTML = "<strong>↺ 反時計回り R</strong> 待機中：R半径を入力して「↺ 反時計回り R」を押すか Enter で即反映します。";
+          $("stepValueInput").placeholder = "反時計回り R 半径 (mm) を入力";
         } else if (state.pendingMod === "c") {
           $("inputHint").innerHTML = "<strong>C 面取り</strong> 待機中：C寸法を入力して「C 面取り」を押すか Enter で即反映します。";
           $("stepValueInput").placeholder = "C面取り (mm) を入力";
         } else {
-          $("inputHint").innerHTML = "辺は <strong>↑→↓←</strong>、角Rは半径を入れて <strong>外R（膨らみ）</strong> または <strong>内R（えぐり）</strong>、面取りはC寸法を入れて <strong>C 面取り</strong> を押してください。";
+          $("inputHint").innerHTML = "辺は <strong>↑→↓←</strong>、角Rは半径を入れて <strong>↻ 時計回り R</strong> または <strong>↺ 反時計回り R</strong>、面取りはC寸法を入れて <strong>C 面取り</strong> を押してください。";
           $("stepValueInput").placeholder = "寸法 (mm) を入力してください";
         }
       }
@@ -467,7 +467,7 @@
           lastStep.rAfter = 0;
         } else {
           lastStep.rAfter = val;
-          lastStep.rDir = mode;
+          lastStep.rDir = mode; // "cw" | "ccw"
           lastStep.cAfter = 0;
         }
         return true;
@@ -488,13 +488,13 @@
         state.pendingMod = state.pendingMod === mode ? null : mode;
         updateHint();
         if (state.pendingMod) {
-          $("statusMsg").textContent = `👉 ${labelText} の寸法 (mm) を入力してもう一度ボタンを押すか Enter を押してください。`;
+          $("statusMsg").textContent = `👉 ${labelText} の半径 (mm) を入力してもう一度ボタンを押すか Enter を押してください。`;
           $("stepValueInput").focus();
         }
       }
 
-      $("rOutBtn").addEventListener("click", () => handleModButton("out", "外R（膨らみ）"));
-      $("rInBtn").addEventListener("click", () => handleModButton("in", "内R（えぐり）"));
+      $("rCwBtn").addEventListener("click", () => handleModButton("cw", "↻ 時計回り R"));
+      $("rCcwBtn").addEventListener("click", () => handleModButton("ccw", "↺ 反時計回り R"));
       $("cModeBtn").addEventListener("click", () => handleModButton("c", "C面取り"));
 
       document.querySelectorAll(".dir-btn").forEach((btn) => {
@@ -519,7 +519,7 @@
             dir,
             len: raw,
             rAfter: 0,
-            rDir: "out",
+            rDir: "cw",
             cAfter: 0
           });
           state.actionLog.push({ type: "step" });
@@ -537,7 +537,7 @@
           if (!state.pendingMod) return;
           const raw = parseNumInput($("stepValueInput"));
           if (!Number.isFinite(raw) || raw <= 0) return;
-          const modeName = state.pendingMod === "out" ? "外R（膨らみ）" : state.pendingMod === "in" ? "内R（えぐり）" : "C面取り";
+          const modeName = state.pendingMod === "cw" ? "↻ 時計回り R" : state.pendingMod === "ccw" ? "↺ 反時計回り R" : "C面取り";
           if (applyModToLastStep(state.pendingMod, raw)) {
             $("stepValueInput").value = "";
             state.pendingMod = null;
@@ -563,7 +563,7 @@
           dx: nDx,
           dy: nDy,
           rAfter: 0,
-          rDir: "out",
+          rDir: "cw",
           cAfter: 0
         });
         state.actionLog.push({ type: "step" });
@@ -595,616 +595,4 @@
         if (s.kind === "diag") {
           const dx = Number(s.dx);
           const dy = Number(s.dy);
-          return { dx: Number.isFinite(dx) ? dx : 0, dy: Number.isFinite(dy) ? dy : 0 };
-        }
-        const v = dirVec(s.dir || "R");
-        const len = Number(s.len);
-        const safeLen = Number.isFinite(len) ? len : 0;
-        return { dx: v.x * safeLen, dy: v.y * safeLen };
-      }
-
-      function buildTrueRadiusArc(p0, p2, corner, d1, d2, r, rDir, segs = 20) {
-        const len1 = Math.hypot(d1.dx, d1.dy);
-        const len2 = Math.hypot(d2.dx, d2.dy);
-        if (len1 < 1e-6 || len2 < 1e-6) return [p0, p2];
-
-        const mx = (p0.x + p2.x) * 0.5;
-        const my = (p0.y + p2.y) * 0.5;
-        let vx = corner.x - mx;
-        let vy = corner.y - my;
-        const vLen = Math.hypot(vx, vy);
-        if (vLen < 1e-6) return [p0, p2];
-        vx /= vLen;
-        vy /= vLen;
-
-        const dirSign = rDir === "out" ? -1 : 1;
-        const chordHalf = Math.hypot(p2.x - p0.x, p2.y - p0.y) * 0.5;
-        const rad = Math.max(r, chordHalf);
-        const h = Math.sqrt(Math.max(0, rad * rad - chordHalf * chordHalf));
-
-        const centerX = mx + vx * dirSign * h;
-        const centerY = my + vy * dirSign * h;
-
-        const a0 = Math.atan2(p0.y - centerY, p0.x - centerX);
-        const a2 = Math.atan2(p2.y - centerY, p2.x - centerX);
-
-        let diff = a2 - a0;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-
-        const pts = [];
-        for (let i = 0; i <= segs; i++) {
-          const a = a0 + (diff * i) / segs;
-          pts.push({
-            x: centerX + Math.cos(a) * rad,
-            y: centerY + Math.sin(a) * rad
-          });
-        }
-        return pts;
-      }
-
-      function buildPointsFromSteps(steps) {
-        if (!Array.isArray(steps) || steps.length === 0) return [];
-        const pts = [{ x: 0, y: 0 }];
-        let cx = 0;
-        let cy = 0;
-
-        for (let i = 0; i < steps.length; i++) {
-          const s = steps[i];
-          const d1 = getStepDelta(s);
-          const nx = cx + d1.dx;
-          const ny = cy + d1.dy;
-          const len1 = Math.hypot(d1.dx, d1.dy);
-
-          const rReq = Number(s.rAfter) || 0;
-          const cReq = Number(s.cAfter) || 0;
-
-          if (i + 1 < steps.length && (rReq > 0 || cReq > 0)) {
-            const nextStep = steps[i + 1];
-            const d2 = getStepDelta(nextStep);
-            const len2 = Math.hypot(d2.dx, d2.dy);
-
-            if (len1 > 1e-6 && len2 > 1e-6) {
-              const u1x = -d1.dx / len1;
-              const u1y = -d1.dy / len1;
-              const u2x = d2.dx / len2;
-              const u2y = d2.dy / len2;
-
-              if (cReq > 0) {
-                const c = Math.min(cReq, len1 * 0.45, len2 * 0.45);
-                pts.push({ x: nx + u1x * c, y: ny + u1y * c });
-                pts.push({ x: nx + u2x * c, y: ny + u2y * c });
-              } else if (rReq > 0) {
-                const r = Math.min(rReq, len1 * 0.45, len2 * 0.45);
-                const p0 = { x: nx + u1x * r, y: ny + u1y * r };
-                const p2 = { x: nx + u2x * r, y: ny + u2y * r };
-                const arcPts = buildTrueRadiusArc(p0, p2, { x: nx, y: ny }, d1, d2, r, s.rDir || "out", 20);
-                for (const ap of arcPts) {
-                  if (Number.isFinite(ap.x) && Number.isFinite(ap.y)) pts.push(ap);
-                }
-              }
-            } else if (Number.isFinite(nx) && Number.isFinite(ny)) {
-              pts.push({ x: nx, y: ny });
-            }
-          } else if (Number.isFinite(nx) && Number.isFinite(ny)) {
-            pts.push({ x: nx, y: ny });
-          }
-
-          cx = nx;
-          cy = ny;
-        }
-
-        return pts;
-      }
-
-      function roundNum(v) {
-        return Math.round(v * 1000) / 1000;
-      }
-
-      function formatSigned(v) {
-        return v >= 0 ? `+${v}` : `${v}`;
-      }
-
-      function syncFromSteps() {
-        const pts = buildPointsFromSteps(state.steps);
-        $("pointsText").value = pts.map((p) => `${roundNum(p.x)},${roundNum(p.y)}`).join("\n");
-
-        const lastP = pts.length > 0 ? pts[pts.length - 1] : { x: 0, y: 0 };
-        $("coordReadout").textContent = `頂点数: ${pts.length} / 現在位置: (${roundNum(lastP.x)}, ${roundNum(lastP.y)})`;
-
-        $("stepHistory").innerHTML = state.steps.length === 0
-          ? '<span style="color: var(--muted);">原点 (0,0) からスタートします。寸法を入力して ↑ → ↓ ← ボタンを押してください。</span>'
-          : state.steps.map((s, idx) => {
-              const body = s.kind === "diag"
-                ? `⟋ 斜め (ΔX:${formatSigned(s.dx)}, ΔY:${formatSigned(s.dy)})`
-                : `${dirLabel[s.dir] || "↑ 上"} ${s.len}`;
-              let modBadge = "";
-              if (s.rAfter > 0) {
-                modBadge = `<span class="corner-badge">R${s.rAfter}:${s.rDir === "in" ? "内" : "外"}</span>`;
-              } else if (s.cAfter > 0) {
-                modBadge = `<span class="chamfer-badge">C${s.cAfter}</span>`;
-              }
-              return `<span class="step-group">#${idx + 1} <span class="edge-badge">${body}</span>${modBadge}</span>`;
-            }).join("");
-
-        drawPreview(pts);
-      }
-
-      $("undoStepBtn").addEventListener("click", () => {
-        if (state.actionLog.length === 0) return;
-        const lastAction = state.actionLog.pop();
-        if (lastAction.type === "mod") {
-          const target = state.steps[lastAction.stepIndex];
-          if (target) {
-            target.rAfter = lastAction.prevR;
-            target.rDir = lastAction.prevRDir;
-            target.cAfter = lastAction.prevC;
-            $("statusMsg").textContent = `↩️ #${lastAction.stepIndex + 1} の R/C 指定だけを解除しました。`;
-          }
-        } else {
-          state.steps.pop();
-          $("statusMsg").textContent = "↩️ 直前の辺ステップを削除しました。";
-        }
-        syncFromSteps();
-      });
-
-      $("clearStepBtn").addEventListener("click", () => {
-        state.steps = [];
-        state.actionLog = [];
-        state.pendingMod = null;
-        updateHint();
-        syncFromSteps();
-        $("gcodeOutput").value = "";
-        $("statusMsg").textContent = "✅ ステップをクリアしました。";
-      });
-
-      function parsePointsText(text) {
-        return String(text || "")
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const parts = line.split(/[,\s]+/).map(Number);
-            return {
-              x: Number.isFinite(parts[0]) ? parts[0] : 0,
-              y: Number.isFinite(parts[1]) ? parts[1] : 0
-            };
-          });
-      }
-
-      function parseHolesText(text) {
-        try {
-          const parsed = JSON.parse(text);
-          if (!Array.isArray(parsed)) return [];
-          return parsed
-            .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
-            .map((h) => ({
-              type: "circle",
-              cx: Number(h.cx),
-              cy: Number(h.cy),
-              d: Number(h.d)
-            }));
-        } catch {
-          return [];
-        }
-      }
-
-      function renderHolesUI() {
-        $("holesText").value = JSON.stringify(state.holes, null, 2);
-        const listEl = $("holeList");
-
-        if (state.holes.length === 0) {
-          listEl.innerHTML = '<span style="color: var(--muted);">登録された穴はありません。x, y, 直径 Φ を入れて「＋ 穴を追加」を押してください。</span>';
-        } else {
-          listEl.innerHTML = "";
-          state.holes.forEach((h, idx) => {
-            const row = document.createElement("div");
-            row.className = "hole-item";
-
-            const text = document.createElement("span");
-            text.textContent = `穴 #${idx + 1} : x=${h.cx}, y=${h.cy}, Φ${h.d}`;
-
-            const delBtn = document.createElement("button");
-            delBtn.type = "button";
-            delBtn.className = "del-btn";
-            delBtn.textContent = "× 取消";
-            delBtn.addEventListener("click", () => {
-              state.holes.splice(idx, 1);
-              renderHolesUI();
-              drawPreview();
-              $("statusMsg").textContent = `✅ 穴 #${idx + 1} を取消しました。`;
-            });
-
-            row.appendChild(text);
-            row.appendChild(delBtn);
-            listEl.appendChild(row);
-          });
-        }
-      }
-
-      $("addHoleBtn").addEventListener("click", () => {
-        const cx = parseNumInput($("holeX"));
-        const cy = parseNumInput($("holeY"));
-        const d = parseNumInput($("holeD"));
-        if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(d) || d <= 0) {
-          $("statusMsg").innerHTML = '<span class="warn">⚠️ 穴の x, y, 直径 Φ を正しく入力してください。</span>';
-          return;
-        }
-        state.holes.push({ type: "circle", cx, cy, d });
-        renderHolesUI();
-        drawPreview();
-        $("statusMsg").textContent = `✅ 穴 #${state.holes.length}（x:${cx}, y:${cy}, Φ${d}）を追加しました。`;
-      });
-
-      $("undoHoleBtn").addEventListener("click", () => {
-        if (state.holes.length === 0) return;
-        const removed = state.holes.pop();
-        renderHolesUI();
-        drawPreview();
-        $("statusMsg").textContent = `✅ 直前の穴（x:${removed.cx}, y:${removed.cy}, Φ${removed.d}）を取消しました。`;
-      });
-
-      $("clearHoleBtn").addEventListener("click", () => {
-        state.holes = [];
-        renderHolesUI();
-        drawPreview();
-        $("statusMsg").textContent = "✅ すべての穴を取消しました。";
-      });
-
-      function signedArea(pts) {
-        let area = 0;
-        for (let i = 0; i < pts.length; i++) {
-          const a = pts[i];
-          const b = pts[(i + 1) % pts.length];
-          area += (a.x * b.y - b.x * a.y);
-        }
-        return area / 2;
-      }
-
-      function offsetPolygon(points, offset) {
-        if (points.length < 3 || Math.abs(offset) < 1e-6) return points.slice();
-        const clean = [];
-        for (const p of points) {
-          if (clean.length === 0 || Math.hypot(p.x - clean[clean.length - 1].x, p.y - clean[clean.length - 1].y) > 1e-5) {
-            clean.push(p);
-          }
-        }
-        if (clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) < 1e-5) {
-          clean.pop();
-        }
-        if (clean.length < 3) return clean;
-
-        const ccw = signedArea(clean) >= 0;
-        const sign = ccw ? 1 : -1;
-        const n = clean.length;
-        const out = [];
-
-        for (let i = 0; i < n; i++) {
-          const prev = clean[(i - 1 + n) % n];
-          const curr = clean[i];
-          const next = clean[(i + 1) % n];
-
-          const e1x = curr.x - prev.x;
-          const e1y = curr.y - prev.y;
-          const e2x = next.x - curr.x;
-          const e2y = next.y - curr.y;
-
-          const l1 = Math.hypot(e1x, e1y) || 1;
-          const l2 = Math.hypot(e2x, e2y) || 1;
-
-          const n1x = sign * (e1y / l1);
-          const n1y = sign * (-e1x / l1);
-          const n2x = sign * (e2y / l2);
-          const n2y = sign * (-e2x / l2);
-
-          const bx = n1x + n2x;
-          const by = n1y + n2y;
-          const bLen = Math.hypot(bx, by);
-          if (bLen < 1e-6) {
-            out.push({ x: curr.x + n1x * offset, y: curr.y + n1y * offset });
-            continue;
-          }
-          const cosHalf = Math.max(0.4, (bx / bLen) * n1x + (by / bLen) * n1y);
-          const miter = Math.min(offset / cosHalf, Math.abs(offset) * 2.2);
-          out.push({
-            x: curr.x + (bx / bLen) * miter,
-            y: curr.y + (by / bLen) * miter
-          });
-        }
-        return out;
-      }
-
-      function drawPreview(explicitPoints) {
-        const canvas = $("pathCanvas");
-        if (!canvas) return;
-        const ctx = canvas.getContext("2d");
-        ctx.save();
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 1;
-        for (let x = 0; x <= canvas.width; x += 20) {
-          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
-        }
-        for (let y = 0; y <= canvas.height; y += 20) {
-          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
-        }
-
-        const rawPts = Array.isArray(explicitPoints) ? explicitPoints : buildPointsFromSteps(state.steps);
-        const points = rawPts.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
-        const holes = state.holes.filter((h) => h && Number.isFinite(h.cx) && Number.isFinite(h.cy) && Number.isFinite(h.d));
-        const kerf = Math.max(0, parseNumInput($("kerfWidth")) || 0);
-        const halfKerf = kerf / 2;
-        const hasKerf = halfKerf > 1e-5;
-        const cutPoints = hasKerf && points.length >= 3 ? offsetPolygon(points, halfKerf) : points;
-
-        const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), ...holes.map((h) => h.cx), 0];
-        const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), ...holes.map((h) => h.cy), 0];
-        const maxX = Math.max(40, ...allX);
-        const maxY = Math.max(40, ...allY);
-        const minX = Math.min(-10, ...allX);
-        const minY = Math.min(-10, ...allY);
-
-        const pad = 40;
-        const spanX = Math.max(10, maxX - minX);
-        const spanY = Math.max(10, maxY - minY);
-        const scale = Math.min(
-          (canvas.width - pad * 2) / spanX,
-          (canvas.height - pad * 2) / spanY
-        );
-
-        const toScreen = (x, y) => ({
-          sx: pad + (x - minX) * scale,
-          sy: canvas.height - pad - (y - minY) * scale
-        });
-
-        if (points.length >= 2) {
-          ctx.strokeStyle = hasKerf ? "#38bdf8" : "#22c55e";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          points.forEach((p, idx) => {
-            const { sx, sy } = toScreen(p.x, p.y);
-            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-          });
-          ctx.stroke();
-
-          const lastP = toScreen(points[points.length - 1].x, points[points.length - 1].y);
-          ctx.fillStyle = "#38bdf8";
-          ctx.beginPath();
-          ctx.arc(lastP.sx, lastP.sy, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        if (hasKerf && cutPoints.length >= 2) {
-          ctx.strokeStyle = "#22c55e";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          cutPoints.forEach((p, idx) => {
-            const { sx, sy } = toScreen(p.x, p.y);
-            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-          });
-          ctx.stroke();
-        }
-
-        let cur = toScreen(0, 0);
-        const origin = toScreen(0, 0);
-
-        holes.forEach((h) => {
-          const innerR = Math.max(0.5, h.d / 2 - halfKerf);
-          const startPt = toScreen(h.cx + innerR, h.cy);
-          const centerPt = toScreen(h.cx, h.cy);
-
-          ctx.strokeStyle = "#ef4444";
-          ctx.setLineDash([5, 4]);
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(cur.sx, cur.sy);
-          ctx.lineTo(startPt.sx, startPt.sy);
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          ctx.strokeStyle = "#22c55e";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(centerPt.sx, centerPt.sy, innerR * scale, 0, Math.PI * 2);
-          ctx.stroke();
-
-          cur = startPt;
-        });
-
-        if (cutPoints.length > 0 && holes.length > 0) {
-          const firstOuter = toScreen(cutPoints[0].x, cutPoints[0].y);
-          ctx.strokeStyle = "#ef4444";
-          ctx.setLineDash([5, 4]);
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(cur.sx, cur.sy);
-          ctx.lineTo(firstOuter.sx, firstOuter.sy);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        ctx.fillStyle = "#facc15";
-        ctx.beginPath();
-        ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.restore();
-      }
-
-      function generateGCode() {
-        const points = buildPointsFromSteps(state.steps);
-        const holes = state.holes;
-        const kerf = Math.max(0, parseNumInput($("kerfWidth")) || 0);
-        const halfKerf = kerf / 2;
-        const feed = Math.max(100, parseNumInput($("feedRate")) || 1800);
-        const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
-        const cutPoints = halfKerf > 1e-5 && points.length >= 3 ? offsetPolygon(points, halfKerf) : points;
-
-        const lines = [
-          "; Generated by SnapCAM Proto v0.4.23",
-          `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
-          "G21 ; Millimeter units",
-          "G90 ; Absolute positioning",
-          "M5  ; Torch OFF",
-          "G0 X0.000 Y0.000"
-        ];
-
-        holes.forEach((h, idx) => {
-          const innerR = Math.max(0.5, h.d / 2 - halfKerf);
-          const sx = h.cx + innerR;
-          const sy = h.cy;
-          lines.push("");
-          lines.push(`; --- Hole #${idx + 1} (circle) ---`);
-          lines.push(`G0 X${sx.toFixed(3)} Y${sy.toFixed(3)}`);
-          lines.push("M3 S1000 ; Torch ON");
-          lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
-          lines.push(`G2 X${sx.toFixed(3)} Y${sy.toFixed(3)} I${(-innerR).toFixed(3)} J0.000 F${feed.toFixed(0)}`);
-          lines.push("M5 ; Torch OFF");
-        });
-
-        if (cutPoints.length >= 2) {
-          lines.push("");
-          lines.push("; --- Outer Profile (polyline) ---");
-          lines.push(`G0 X${cutPoints[0].x.toFixed(3)} Y${cutPoints[0].y.toFixed(3)}`);
-          lines.push("M3 S1000 ; Torch ON");
-          lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
-          for (let i = 1; i < cutPoints.length; i++) {
-            lines.push(`G1 X${cutPoints[i].x.toFixed(3)} Y${cutPoints[i].y.toFixed(3)} F${feed.toFixed(0)}`);
-          }
-          lines.push("M5 ; Torch OFF");
-        }
-
-        lines.push("");
-        lines.push("; --- End of Job ---");
-        lines.push("G0 X0.000 Y0.000");
-        lines.push("M2 ; Program End");
-
-        $("gcodeOutput").value = lines.join("\n");
-        drawPreview(points);
-      }
-
-      $("finishInputBtn").addEventListener("click", () => {
-        generateGCode();
-        $("gcodeCard").scrollIntoView({ behavior: "smooth" });
-        $("statusMsg").textContent = "✅ 入力完了：プレビュー更新＆Gコードを生成しました。";
-      });
-
-      $("analyzeBtn").addEventListener("click", async () => {
-        const apiKey = $("apiKey").value.trim() || "";
-        if (!apiKey) {
-          $("statusMsg").innerHTML = '<span class="warn">⚠️ 先にGemini API Keyを入力・保存してください。</span>';
-          return;
-        }
-        if (!state.imageBase64) {
-          $("statusMsg").innerHTML = '<span class="warn">⚠️ 図面画像を選択または撮影してください。</span>';
-          return;
-        }
-
-        const model = $("modelSelect").value;
-        $("statusMsg").textContent = `⏳ 解析中 (${model})...`;
-
-        const prompt = `あなたは板金・CNC切断向けの図面解析AIです。手書きメモおよび正式作図の図面を読み取り、JSONのみを返してください。
-ルール:
-1. 原点(0,0)は最底辺の左側頂点とし、時計回りのステップ（直交なら kind:"ortho", dir:"U"|"R"|"D"|"L", len:number／斜めなら kind:"diag", dx:number, dy:number／角Rなら r_after:number, r_dir:"out"|"in"／面取りなら c_after:number）と穴の x, y(基準点0,0からの距離)を抽出してください。
-2. 寸法線・中心線・引出線は寸法情報として扱い、外形線と混同しないでください。
-3. reading_notes には読み取った辺寸法・斜め線・穴情報・R/C情報を日本語で記述してください。
-
-出力JSONスキーマ:
-{
-  "reading_notes": "string",
-  "steps": [{"kind": "ortho"|"diag", "dir": "U"|"R"|"D"|"L", "len": number, "dx": number, "dy": number, "r_after": number, "r_dir": "out"|"in", "c_after": number}],
-  "holes": [{"type": "circle", "cx": number, "cy": number, "d": number}]
-}`;
-
-        try {
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{
-                  parts: [
-                    { text: prompt },
-                    { inline_data: { mime_type: state.imageMime, data: state.imageBase64 } }
-                  ]
-                }],
-                generationConfig: { responseMimeType: "application/json" }
-              })
-            }
-          );
-
-          const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          }
-
-          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-          const parsed = JSON.parse(rawText);
-
-          $("readingNotes").textContent = parsed.reading_notes || "読み取りメモなし";
-
-          if (Array.isArray(parsed.steps) && parsed.steps.length >= 2) {
-            state.steps = parsed.steps.map((st) => ({
-              kind: st.kind === "diag" ? "diag" : "ortho",
-              dir: ["U", "R", "D", "L"].includes(st.dir) ? st.dir : "R",
-              len: Number(st.len) || 0,
-              dx: Number(st.dx) || 0,
-              dy: Number(st.dy) || 0,
-              rAfter: Number(st.r_after) || 0,
-              rDir: st.r_dir === "in" ? "in" : "out",
-              cAfter: Number(st.c_after) || 0
-            }));
-            state.actionLog = state.steps.map(() => ({ type: "step" }));
-            syncFromSteps();
-          }
-
-          if (Array.isArray(parsed.holes)) {
-            state.holes = parsed.holes
-              .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
-              .map((h) => ({
-                type: "circle",
-                cx: Number(h.cx) || 0,
-                cy: Number(h.cy) || 0,
-                d: Number(h.d) || 10
-              }));
-            renderHolesUI();
-          }
-
-          drawPreview();
-          generateGCode();
-          $("statusMsg").textContent = `✅ 解析完了 (${model})！`;
-        } catch (err) {
-          $("statusMsg").innerHTML = `<span class="warn">❌ 解析エラー: ${err.message}</span>`;
-        }
-      });
-
-      $("holesText").addEventListener("input", () => {
-        state.holes = parseHolesText($("holesText").value);
-        renderHolesUI();
-        drawPreview();
-      });
-
-      ["pointsText", "kerfWidth"].forEach((id) => {
-        $(id).addEventListener("input", () => drawPreview());
-        $(id).addEventListener("change", () => drawPreview());
-      });
-
-      $("genGcodeBtn").addEventListener("click", generateGCode);
-      $("copyGcodeBtn").addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText($("gcodeOutput").value);
-          $("statusMsg").textContent = "✅ Gコードをクリップボードにコピーしました。";
-        } catch {
-          $("statusMsg").innerHTML = '<span class="warn">⚠️ コピーに失敗しました。手動で選択コピーしてください。</span>';
-        }
-      });
-
-      updateHint();
-      renderHolesUI();
-      syncFromSteps();
-    })();
-  </script>
-</body>
-</html>
+          return { dx: Number.isFinite(dx) ? dx : 0
