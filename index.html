@@ -141,6 +141,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
         <button id="undoHoleBtn" type="button" class="secondary">直前の穴を取消</button>
         <button id="clearHoleBtn" type="button" class="secondary">全穴を取消</button>
       </div>
+      <div id="holeMsg" class="status" style="min-height:1.4em"></div>
       <div id="holeList" class="hole-list"></div>
     </div>
 
@@ -594,10 +595,19 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     else { raw.l = parseNumInput($("holeL")); raw.w = parseNumInput($("holeW")); raw.dir = $("holeDir").value; }
     const hole = normalizeHole(raw);
     if (!hole) {
-      const extra = type === "slot" ? "（長穴は 全長L ＞ 溝幅W にしてください）" : "";
-      $("statusMsg").innerHTML = `<span class="warn">⚠️ 中心 X, Y と寸法を正しく入力してください。${extra}</span>`;
+      const bad = [];
+      if (!Number.isFinite(raw.cx)) bad.push("中心 X");
+      if (!Number.isFinite(raw.cy)) bad.push("中心 Y");
+      if (type === "circle" && !(raw.d > 0)) bad.push("穴径 Φ");
+      if (type === "rect") { if (!(raw.w > 0)) bad.push("幅 W"); if (!(raw.h > 0)) bad.push("高さ H"); }
+      if (type === "slot") { if (!(raw.w > 0)) bad.push("溝幅 W"); if (!(raw.l > 0)) bad.push("全長 L"); }
+      let msg = bad.length ? `⚠️ 未入力または不正な項目: ${bad.join("、")}` : "";
+      if (type === "slot" && !bad.length && !(raw.l > raw.w)) msg = `⚠️ 全長 L(${raw.l}) は 溝幅 W(${raw.w}) より大きくしてください。`;
+      $("holeMsg").innerHTML = `<span class="warn">${msg}</span>`;
+      $("statusMsg").innerHTML = `<span class="warn">${msg}</span>`;
       return;
     }
+    $("holeMsg").textContent = `✅ 穴 #${state.holes.length + 1}（${holeDesc(hole)}）を追加しました。`;
     state.holes.push(hole);
     renderHolesUI(); drawPreview();
     $("statusMsg").textContent = `✅ 穴 #${state.holes.length}（${holeDesc(hole)} 中心 X:${hole.cx}, Y:${hole.cy}）を追加しました。`;
@@ -815,19 +825,4 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     }
   });
 
-  $("holesText").addEventListener("input", () => { state.holes = parseHolesText($("holesText").value); renderHolesUI(); drawPreview(); });
-  ["kerfWidth"].forEach((id) => { $(id).addEventListener("input", drawPreview); $(id).addEventListener("change", drawPreview); });
-  $("genGcodeBtn").addEventListener("click", generateGCode);
-  $("copyGcodeBtn").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("gcodeOutput").value); $("statusMsg").textContent = "✅ Gコードをクリップボードにコピーしました。"; }
-    catch { $("statusMsg").innerHTML = '<span class="warn">⚠️ コピーに失敗しました。手動で選択コピーしてください。</span>'; }
-  });
-
-  updateHint();
-  updateHoleFields();
-  renderHolesUI();
-  syncFromSteps();
-})();
-</script>
-</body>
-</html>
+  $("holesText").
