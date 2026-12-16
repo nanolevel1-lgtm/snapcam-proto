@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.6.0</title>
+<title>SnapCAM Proto v0.7.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -44,6 +44,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 .notes{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;font-size:.9rem}
 .status{font-size:.88rem;margin-top:8px;color:var(--ok)}
 .warn{color:var(--warn)}
+.step-group{cursor:pointer}.step-group.sel{outline:2px solid #38bdf8}
 .part-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .part-tabs button{width:auto;padding:8px 12px;background:#334155}
 .part-tabs button.active{background:#16a34a;outline:2px solid #bbf7d0}
@@ -54,7 +55,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.6.0</h1>
+    <h1>SnapCAM Proto v0.7.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -67,7 +68,8 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
           <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
           <option value="gemini-2.5-pro">gemini-2.5-pro</option>
           <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-        </select></div>
+        </select>
+        <div style="font-size:.8rem;color:var(--muted);margin-top:4px">手書き・複雑な形は gemini-2.5-pro 推奨（flash-lite は読み違いが多めです）</div></div>
     </div>
     <div class="row-actions"><button id="saveKeyBtn" class="secondary" type="button">設定を保存</button></div>
   </div>
@@ -140,6 +142,26 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
       </div>
       <div id="inputHint" style="font-size:.82rem;color:var(--muted);margin-top:8px"></div>
       <div id="stepHistory" class="step-list"></div>
+      <div style="font-size:.78rem;color:var(--muted);margin-top:4px">👆 辺をタップすると、長さ・向き・R/Cを直したり、削除・挿入できます。</div>
+      <div id="stepEditor" class="diag-box" style="display:none">
+        <div id="seTitle" style="font-size:.84rem;color:#7dd3fc;margin-bottom:6px"></div>
+        <div class="grid-3">
+          <div id="seDirWrap"><label for="seDir">方向</label><select id="seDir"><option value="U">↑ 上</option><option value="R">→ 右</option><option value="D">↓ 下</option><option value="L">← 左</option></select></div>
+          <div id="seLenWrap"><label for="seLen">長さ (mm)</label><input id="seLen" type="number" step="0.1" inputmode="decimal" /></div>
+          <div id="seDxWrap" style="display:none"><label for="seDx">ΔX (mm)</label><input id="seDx" type="number" step="0.1" inputmode="decimal" /></div>
+          <div id="seDyWrap" style="display:none"><label for="seDy">ΔY (mm)</label><input id="seDy" type="number" step="0.1" inputmode="decimal" /></div>
+        </div>
+        <div class="grid-3" style="margin-top:10px">
+          <div><label for="seMod">終点の角の加工</label><select id="seMod"><option value="none">なし</option><option value="out">正R</option><option value="in">逆R</option><option value="c">C面取り</option></select></div>
+          <div><label for="seModVal">R / C 寸法 (mm)</label><input id="seModVal" type="number" step="0.1" inputmode="decimal" /></div>
+        </div>
+        <div class="row-actions">
+          <button id="seApply" type="button" class="ok-btn">更新</button>
+          <button id="seInsert" type="button" class="secondary">この辺の前に挿入</button>
+          <button id="seDelete" type="button" class="secondary">削除</button>
+          <button id="seClose" type="button" class="secondary">閉じる</button>
+        </div>
+      </div>
       <div class="row-actions">
         <button id="undoStepBtn" type="button" class="secondary">1つ戻す（R/C解除→辺削除）</button>
         <button id="clearStepBtn" type="button" class="secondary">この部品の作図をクリア</button>
@@ -204,7 +226,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 <script>
 (function () {
   function newPart(name) { return { name, ox: 0, oy: 0, steps: [], holes: [], actionLog: [] }; }
-  const state = { imageBase64: null, imageMime: "image/jpeg", diagOpen: false, pendingMod: null, parts: [newPart("部品1")], cur: 0 };
+  const state = { imageBase64: null, imageMime: "image/jpeg", diagOpen: false, pendingMod: null, parts: [newPart("部品1")], cur: 0, editIdx: -1 };
   // steps / holes / actionLog は常に「選択中の部品」を指す
   ["steps", "holes", "actionLog"].forEach((k) => Object.defineProperty(state, k, {
     get() { return state.parts[state.cur][k]; },
@@ -378,6 +400,68 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
   ["angDeg", "angLen"].forEach((id) => $(id).addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); commitAngInput(); }
   }));
+
+  /* ---------- 辺の編集（タップで修正・削除・挿入） ---------- */
+  const resetLog = () => { state.actionLog = state.steps.map(() => ({ type: "step" })); };
+  function closeStepEditor() { state.editIdx = -1; $("stepEditor").style.display = "none"; syncFromSteps(); }
+  function openStepEditor(i) {
+    const s = state.steps[i];
+    if (!s) return;
+    state.editIdx = i;
+    const diag = s.kind === "diag";
+    $("seTitle").textContent = `#${i + 1} の辺を編集（終点の角の加工も変更できます）`;
+    $("seDirWrap").style.display = $("seLenWrap").style.display = diag ? "none" : "";
+    $("seDxWrap").style.display = $("seDyWrap").style.display = diag ? "" : "none";
+    $("seDir").value = s.dir || "R"; $("seLen").value = s.len || "";
+    $("seDx").value = s.dx || 0; $("seDy").value = s.dy || 0;
+    $("seMod").value = s.cAfter > 0 ? "c" : s.rAfter > 0 ? (s.rDir === "in" ? "in" : "out") : "none";
+    $("seModVal").value = s.cAfter > 0 ? s.cAfter : s.rAfter > 0 ? s.rAfter : "";
+    $("stepEditor").style.display = "block";
+    syncFromSteps();
+  }
+  function readEditorStep(diag) {
+    const o = {};
+    if (diag) {
+      const dx = parseNumInput($("seDx")) || 0, dy = parseNumInput($("seDy")) || 0;
+      if (Math.hypot(dx, dy) <= 0) return null;
+      Object.assign(o, { kind: "diag", dx, dy });
+    } else {
+      const len = parseNumInput($("seLen"));
+      if (!(len > 0)) return null;
+      Object.assign(o, { kind: "ortho", dir: $("seDir").value, len });
+    }
+    const mk = $("seMod").value, v = parseNumInput($("seModVal"));
+    Object.assign(o, { rAfter: 0, cAfter: 0, rDir: "out" });
+    if (mk !== "none" && v > 0) { if (mk === "c") o.cAfter = v; else { o.rAfter = v; o.rDir = mk; } }
+    return o;
+  }
+  const badEdit = () => { $("statusMsg").innerHTML = '<span class="warn">⚠️ 長さ（または ΔX/ΔY）に0より大きい値を入れてください。</span>'; };
+  $("stepHistory").addEventListener("click", (e) => {
+    const g = e.target.closest(".step-group");
+    if (g) openStepEditor(Number(g.dataset.idx));
+  });
+  $("seApply").addEventListener("click", () => {
+    const s = state.steps[state.editIdx]; if (!s) return;
+    const o = readEditorStep(s.kind === "diag"); if (!o) return badEdit();
+    if (s.kind === "diag") { delete s.ang; delete s.alen; }
+    Object.assign(s, o); resetLog(); syncFromSteps();
+    $("statusMsg").textContent = `✅ #${state.editIdx + 1} の辺を更新しました。`;
+  });
+  $("seInsert").addEventListener("click", () => {
+    const s = state.steps[state.editIdx]; if (!s) return;
+    const o = readEditorStep(s.kind === "diag"); if (!o) return badEdit();
+    o.rAfter = 0; o.cAfter = 0;
+    state.steps.splice(state.editIdx, 0, o); resetLog();
+    const at = state.editIdx + 1; closeStepEditor();
+    $("statusMsg").textContent = `✅ #${at} の位置に辺を挿入しました。`;
+  });
+  $("seDelete").addEventListener("click", () => {
+    if (!state.steps[state.editIdx]) return;
+    const at = state.editIdx + 1;
+    state.steps.splice(state.editIdx, 1); resetLog(); closeStepEditor();
+    $("statusMsg").textContent = `✅ #${at} の辺を削除しました。`;
+  });
+  $("seClose").addEventListener("click", closeStepEditor);
 
   /* ---------- 形状ジオメトリ（線分 L / 円弧 A のリスト） ---------- */
   function dirVec(dir) {
@@ -684,7 +768,9 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     const pts = buildPointsFromSteps(state.steps);
     $("pointsText").value = pts.map((p) => `${roundNum(p.x)},${roundNum(p.y)}`).join("\n");
     const V = stepsVertices(state.steps), lastP = V[V.length - 1];
-    $("coordReadout").textContent = `端点数: ${pts.length} / 現在位置: (${roundNum(lastP.x)}, ${roundNum(lastP.y)})`;
+    const closedNow = state.steps.length >= 2 && Math.hypot(lastP.x, lastP.y) < 1e-3;
+    $("coordReadout").textContent = `端点数: ${pts.length} / 現在位置: (${roundNum(lastP.x)}, ${roundNum(lastP.y)})` +
+      (state.steps.length === 0 ? "" : closedNow ? " / ✅ 図形が閉じています" : ` / 原点まで ΔX:${roundNum(-lastP.x)}, ΔY:${roundNum(-lastP.y)}`);
     $("stepHistory").innerHTML = state.steps.length === 0
       ? '<span style="color: var(--muted);">原点 (0,0) からスタートします。寸法を入力して ↑ → ↓ ← ボタンを押してください。</span>'
       : state.steps.map((s, idx) => {
@@ -692,7 +778,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
           let mod = "";
           if (s.rAfter > 0) mod = `<span class="corner-badge">R${s.rAfter}:${s.rDir === "in" ? "逆R" : "正R"}</span>`;
           else if (s.cAfter > 0) mod = `<span class="chamfer-badge">C${s.cAfter}</span>`;
-          return `<span class="step-group">#${idx + 1} <span class="edge-badge">${body}</span>${mod}</span>`;
+          return `<span class="step-group${state.editIdx === idx ? " sel" : ""}" data-idx="${idx}">#${idx + 1} <span class="edge-badge">${body}</span>${mod}</span>`;
         }).join("");
     drawPreview();
   }
@@ -707,7 +793,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     syncFromSteps();
   });
   $("clearStepBtn").addEventListener("click", () => {
-    state.steps = []; state.actionLog = []; state.pendingMod = null;
+    state.steps = []; state.actionLog = []; state.pendingMod = null; state.editIdx = -1; $("stepEditor").style.display = "none";
     updateHint(); syncFromSteps();
     $("gcodeOutput").value = "";
     $("statusMsg").textContent = "✅ ステップをクリアしました。";
@@ -826,7 +912,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
     const job = buildJob(warn);
     const lines = [
-      "; Generated by SnapCAM Proto v0.6.0",
+      "; Generated by SnapCAM Proto v0.7.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       "G21 ; Millimeter units", "G90 ; Absolute positioning", "G17 G94",
@@ -841,6 +927,17 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     lines.push("", "; --- End of Job ---", "G0 X0.000 Y0.000", "M2 ; Program End");
     $("gcodeOutput").value = lines.join("\n");
     drawPreview();
+    const open = [];
+    state.parts.forEach((pt) => {
+      if (pt.steps.length < 2) return;
+      const e = stepsVertices(pt.steps).pop();
+      if (Math.hypot(e.x, e.y) > 1e-3) open.push(`[${pt.name}] 図形が閉じていません（終点が原点から X${roundNum(e.x)}, Y${roundNum(e.y)} ずれ）。終点→原点を直線で閉じて出力しています。寸法を確認してください。`);
+    });
+    if (open.length) {
+      $("warnBox").innerHTML += (warn.length || $("warnBox").innerHTML ? "<br>" : "") + open.map((w) => `⚠️ ${w}`).join("<br>");
+      $("gcodeOutput").value = `; WARN: ${open.join(" / ")}\n` + $("gcodeOutput").value;
+    }
+    return open;
   }
 
   /* ---------- 部品の管理（複数同居・複製） ---------- */
@@ -858,7 +955,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     $("partName").value = p.name; $("partOx").value = p.ox; $("partOy").value = p.oy;
   }
   function selectPart(i) {
-    state.cur = i; state.pendingMod = null;
+    state.cur = i; state.pendingMod = null; state.editIdx = -1; $("stepEditor").style.display = "none";
     updateHint(); renderPartUI(); renderHolesUI(); syncFromSteps();
     $("partMsg").textContent = `✅ 部品 ${i + 1}「${state.parts[i].name}」を編集中です。`;
   }
@@ -910,64 +1007,122 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
   });
 
   $("finishInputBtn").addEventListener("click", () => {
-    generateGCode();
+    const open = generateGCode();
     $("gcodeCard").scrollIntoView({ behavior: "smooth" });
-    $("statusMsg").textContent = "✅ 入力完了：プレビュー更新＆Gコードを生成しました。";
+    if (open && open.length) $("statusMsg").innerHTML = `<span class="warn">⚠️ ${open[0]}</span>`;
+    else $("statusMsg").textContent = "✅ 入力完了：プレビュー更新＆Gコードを生成しました。";
   });
 
-  /* ---------- AI解析 ---------- */
-  $("analyzeBtn").addEventListener("click", async () => {
-    const apiKey = $("apiKey").value.trim() || "";
-    if (!apiKey) { $("statusMsg").innerHTML = '<span class="warn">⚠️ 先にGemini API Keyを入力・保存してください。</span>'; return; }
-    if (!state.imageBase64) { $("statusMsg").innerHTML = '<span class="warn">⚠️ 図面画像を選択または撮影してください。</span>'; return; }
-    const model = $("modelSelect").value;
-    $("statusMsg").textContent = `⏳ 解析中 (${model})...`;
+  /* ---------- AI解析（検算つき・誤りがあればAIに再確認） ---------- */
+  const AI_PROMPT = `あなたは板金・プラズマ切断向けの図面解析AIです。手書きまたは製図の写真から部品の外形と穴を読み取り、JSONのみを返してください。
 
-    const prompt = `あなたは板金・CNC切断向けの図面解析AIです。手書きメモおよび正式作図の図面を読み取り、JSONのみを返してください。
-ルール:
-1. 原点(0,0)は最底辺の左側頂点とし、時計回りのステップ（直交なら kind:"ortho", dir:"U"|"R"|"D"|"L", len:number／斜めなら kind:"diag", dx:number, dy:number／角Rなら r_after:number, r_dir:"out"|"in"／面取りなら c_after:number）と穴の中心 X, Y(基準点0,0からの距離)を抽出してください。
-2. 寸法線・中心線・引出線は寸法情報として扱い、外形線と混同しないでください。
-3. 穴は、円なら type:"circle"(d=直径)、矩形穴なら type:"rect"(w=X方向の幅, h=Y方向の高さ)、長穴(スロット)なら type:"slot"(l=全長, w=溝幅, dir:"H"=横長|"V"=縦長)とし、cx, cy は穴の中心座標としてください。
-4. reading_notes には読み取った辺寸法・斜め線・穴情報・R/C情報を日本語で記述してください。
+【読み取り手順】
+1. 図面内の数字・R・C・Φ・∠ の記号をすべて拾い、それぞれがどの辺・角・穴の寸法かを対応づける。寸法線・引出線・中心線は外形線ではない。
+2. 原点(0,0)は「最も下にある水平な辺の左端の頂点」。原点から外形線を一周たどる。回る向きは時計回り・反時計回りのどちらでもよいが、途中で向きを変えず、必ず原点に戻って閉じる。
+3. 辺は1本ずつ steps に順番どおり書く（辺を飛ばさない。図面の頂点ごとに区切る）。水平・垂直の辺は kind:"ortho", dir:"U"(上)|"R"(右)|"D"(下)|"L"(左), len:長さ。斜めの辺は kind:"diag" とし dx(右が+)・dy(上が+)を書く。∠角度と長さで書かれた斜め辺は angle(度。右=0°、上=90°、反時計回りが+)と length も書く。
+4. 角にRや面取りCがあれば、その角に入る「手前の辺」(終点側の角)の r_after / c_after に書く。角を丸める通常のR（凸角でも、くぼんだ凹角の隅Rでも）は r_dir:"out"。角を中心とした凹んだ円弧（逆R）だけ r_dir:"in"。
+5. 穴は中心座標を原点からの距離(X,Y)で書く。円は type:"circle", d=直径(Φ)。矩形は type:"rect", w=X方向の幅, h=Y方向の高さ。長穴は type:"slot", l=全長, w=溝幅, dir:"H"(横長)|"V"(縦長)。
+6. 検算: 一周して原点に戻るので「上の合計=下の合計」「右の合計=左の合計」になる。合わなければ、向きの取り違えや辺の抜けを見直してから出力する。
+7. reading_notes には、読み取った辺を順に「向き 長さ」で、R・C・穴も日本語で書く。
 
 出力JSONスキーマ:
 {
   "reading_notes": "string",
-  "steps": [{"kind": "ortho"|"diag", "dir": "U"|"R"|"D"|"L", "len": number, "dx": number, "dy": number, "r_after": number, "r_dir": "out"|"in", "c_after": number}],
+  "steps": [{"kind": "ortho"|"diag", "dir": "U"|"R"|"D"|"L", "len": number, "dx": number, "dy": number, "angle": number, "length": number, "r_after": number, "r_dir": "out"|"in", "c_after": number}],
   "holes": [{"type": "circle"|"rect"|"slot", "cx": number, "cy": number, "d": number, "w": number, "h": number, "l": number, "dir": "H"|"V"}]
 }`;
 
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: state.imageMime, data: state.imageBase64 } }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        }
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-      const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
-      $("readingNotes").textContent = parsed.reading_notes || "読み取りメモなし";
+  function normalizeSteps(arr) {
+    const q = (v) => Math.round(v * 1e6) / 1e6;
+    return arr.map((st) => {
+      let dx = Number(st.dx) || 0, dy = Number(st.dy) || 0, ang, alen;
+      const a = Number(st.angle), L = Number(st.length);
+      if (st.kind === "diag" && Number.isFinite(a) && L > 0 && !dx && !dy) {
+        dx = q(L * Math.cos((a * Math.PI) / 180)); dy = q(L * Math.sin((a * Math.PI) / 180)); ang = a; alen = L;
+      }
+      const o = {
+        kind: st.kind === "diag" ? "diag" : "ortho",
+        dir: ["U", "R", "D", "L"].includes(st.dir) ? st.dir : "R",
+        len: Number(st.len) || 0, dx, dy,
+        rAfter: Number(st.r_after) || 0, rDir: st.r_dir === "in" ? "in" : "out", cAfter: Number(st.c_after) || 0
+      };
+      if (ang !== undefined) { o.ang = ang; o.alen = alen; }
+      return o;
+    });
+  }
 
-      if (Array.isArray(parsed.steps) && parsed.steps.length >= 2) {
-        state.steps = parsed.steps.map((st) => ({
-          kind: st.kind === "diag" ? "diag" : "ortho",
-          dir: ["U", "R", "D", "L"].includes(st.dir) ? st.dir : "R",
-          len: Number(st.len) || 0, dx: Number(st.dx) || 0, dy: Number(st.dy) || 0,
-          rAfter: Number(st.r_after) || 0, rDir: st.r_dir === "in" ? "in" : "out", cAfter: Number(st.c_after) || 0
-        }));
-        state.actionLog = state.steps.map(() => ({ type: "step" }));
+  function segCross(p1, p2, p3, p4) {
+    const o = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    return o(p3, p4, p1) * o(p3, p4, p2) < -1e-9 && o(p1, p2, p3) * o(p1, p2, p4) < -1e-9;
+  }
+  // AIが返した steps の検算（閉じているか・向きの合計・辺の交差）
+  function validateSteps(steps) {
+    const problems = [], m = steps.length, V = stepsVertices(steps);
+    steps.forEach((s, i) => { const d = getStepDelta(s); if (Math.hypot(d.dx, d.dy) < 1e-6) problems.push(`#${i + 1} の辺の長さが0です`); });
+    const e = V[m];
+    if (Math.hypot(e.x, e.y) > 0.01) {
+      let msg = `一周した終点が原点から ΔX=${roundNum(e.x)}, ΔY=${roundNum(e.y)} ずれていて閉じていません`;
+      if (!steps.some((s) => s.kind === "diag")) {
+        const sum = (k) => steps.filter((s) => s.dir === k).reduce((t, s) => t + s.len, 0);
+        msg += `（上の合計${roundNum(sum("U"))}・下の合計${roundNum(sum("D"))}／右の合計${roundNum(sum("R"))}・左の合計${roundNum(sum("L"))}）`;
+      }
+      problems.push(msg);
+    }
+    const closed = Math.hypot(e.x, e.y) < 0.01, P = closed ? V.slice(0, m) : V, n = P.length;
+    let hits = 0;
+    for (let i = 0; i < n && hits < 2; i++) for (let j = i + 2; j < n && hits < 2; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segCross(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) { problems.push(`#${i + 1} と #${j + 1} の辺が交差しています`); hits++; }
+    }
+    return problems;
+  }
+  const vertsText = (steps) => stepsVertices(steps).map((p) => `(${roundNum(p.x)},${roundNum(p.y)})`).join("→");
+
+  async function callGemini(model, apiKey, contents) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({ contents, generationConfig: { responseMimeType: "application/json", temperature: 0 } })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("") || "{}";
+    try { return { text, parsed: JSON.parse(text) }; } catch { throw new Error("AIの返答を解釈できませんでした。もう一度お試しください。"); }
+  }
+
+  $("analyzeBtn").addEventListener("click", async () => {
+    const apiKey = $("apiKey").value.trim() || "";
+    if (!apiKey) { $("statusMsg").innerHTML = '<span class="warn">⚠️ 先にGemini API Keyを入力・保存してください。</span>'; return; }
+    if (!state.imageBase64) { $("statusMsg").innerHTML = '<span class="warn">⚠️ 図面画像を選択または撮影してください。</span>'; return; }
+    const model = $("modelSelect").value, MAX = 3;
+    const contents = [{ role: "user", parts: [{ text: AI_PROMPT }, { inline_data: { mime_type: state.imageMime, data: state.imageBase64 } }] }];
+    let best = null;
+    try {
+      for (let attempt = 1; attempt <= MAX; attempt++) {
+        $("statusMsg").textContent = attempt === 1 ? `⏳ 解析中 (${model})...` : `⏳ 検算で誤りを検出。AIに再確認させています (${attempt}/${MAX})...`;
+        const r = await callGemini(model, apiKey, contents);
+        const steps = Array.isArray(r.parsed.steps) ? normalizeSteps(r.parsed.steps) : [];
+        const problems = steps.length >= 2 ? validateSteps(steps) : ["steps（辺のリスト）が読み取れませんでした"];
+        if (!best || problems.length < best.problems.length) best = { parsed: r.parsed, steps, problems };
+        if (!problems.length) break;
+        if (attempt < MAX) {
+          contents.push({ role: "model", parts: [{ text: r.text }] });
+          contents.push({ role: "user", parts: [{ text: `検算の結果、読み取りに誤りがあります。\n${problems.map((p) => `- ${p}`).join("\n")}\nあなたが出力した steps から計算した頂点は次の通りです: ${vertsText(steps)}\n図面をもう一度見直し、各辺の向き(U/R/D/L)と長さ、辺の抜けや重複がないかを確認して、修正した JSON 全体を返してください。向きの取り違え（左右・上下の逆）が起きやすい点に注意してください。` }] });
+        }
+      }
+      $("readingNotes").textContent = best.parsed.reading_notes || "読み取りメモなし";
+      if (best.steps.length >= 2) {
+        state.steps = best.steps; resetLog(); state.editIdx = -1; $("stepEditor").style.display = "none";
         syncFromSteps();
       }
-      if (Array.isArray(parsed.holes)) { state.holes = parsed.holes.map(normalizeHole).filter(Boolean); renderHolesUI(); }
+      if (Array.isArray(best.parsed.holes)) { state.holes = best.parsed.holes.map(normalizeHole).filter(Boolean); renderHolesUI(); }
       drawPreview();
-      generateGCode();
-      $("statusMsg").textContent = `✅ 解析完了 (${model})！`;
+      const open = generateGCode();
+      if (best.problems.length) {
+        $("statusMsg").innerHTML = `<span class="warn">⚠️ 解析完了 (${model}) ですが、検算で問題が残っています: ${best.problems.join(" ／ ")}。ステップ欄の辺をタップして直すか、モデルを gemini-2.5-pro にして再解析してください。</span>`;
+      } else {
+        $("statusMsg").textContent = `✅ 解析完了 (${model})！ 検算OK（図形は閉じています）。プレビューで形を確認してください。`;
+      }
     } catch (err) {
       $("statusMsg").innerHTML = `<span class="warn">❌ 解析エラー: ${err.message}</span>`;
     }
