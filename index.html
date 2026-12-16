@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.11.0</title>
+<title>SnapCAM Proto v0.12.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -55,7 +55,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.11.0</h1>
+    <h1>SnapCAM Proto v0.12.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -107,6 +107,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 　例）上へ 40　→ 先の角に R10
 斜め：斜め ∠45 長さ30（右が0°・上が90°）／ 斜め ΔX+30 ΔY-20
 穴：円 Φ7 中心(30, 60) ／ 矩形 20×10 中心(50, 30) ／ 長穴 全長30×幅8（横） 中心(80, 30)
+　三角形 底辺30×高さ20（頂点上） 中心(50, 50) ／ 6角形 一辺10（辺が下） 中心(30, 30)
 行の追加・削除・並べ替えも自由です。番号は反映時に自動でふり直します。「#」で始まる行は無視されます。</div>
       </details>
     </div>
@@ -135,7 +136,9 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
         <button id="rInBtn" type="button" class="r-in-btn">逆R</button>
         <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
       </div>
-      <div id="diagInputArea" class="diag-box" style="display:none">
+      <div class="rc-row" style="grid-template-columns:1fr"><button id="closeOriginBtn" type="button" style="background:#7c3aed;padding:11px 8px">🏠 原点へ戻って閉じる</button></div>
+        <div id="stepMsg" class="status" style="min-height:1.2em"></div>
+        <div id="diagInputArea" class="diag-box" style="display:none">
         <div style="font-size:.84rem;color:#7dd3fc;margin-bottom:6px">斜め線入力（現在地からの移動量：横 ΔX [右+ / 左-]、縦 ΔY [上+ / 下-]）</div>
         <div class="diag-grid">
           <div><label for="diagDx">ΔX 横移動 (mm)</label><input id="diagDx" type="number" step="0.1" inputmode="decimal" placeholder="例: 30 または -20" /></div>
@@ -185,6 +188,8 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
             <option value="circle">円穴（Φ）</option>
             <option value="rect">矩形穴（幅×高さ）</option>
             <option value="slot">長穴スロット（全長×溝幅）</option>
+            <option value="tri">三角形（二等辺・底辺×高さ）</option>
+            <option value="poly">正多角形（辺数×一辺の長さ）</option>
           </select></div>
         <div><label for="holeX">中心 X (mm)</label><input id="holeX" type="number" step="0.1" inputmode="decimal" placeholder="例: 30" /></div>
         <div><label for="holeY">中心 Y (mm)</label><input id="holeY" type="number" step="0.1" inputmode="decimal" placeholder="例: 60" /></div>
@@ -192,8 +197,11 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
       <div class="grid-3" style="margin-top:12px">
         <div id="fldD"><label for="holeD">穴径 Φ (mm)</label><input id="holeD" type="number" step="0.1" inputmode="decimal" placeholder="例: 7" /></div>
         <div id="fldW" style="display:none"><label for="holeW" id="holeWLabel">幅 W (mm)</label><input id="holeW" type="number" step="0.1" inputmode="decimal" placeholder="例: 20" /></div>
-        <div id="fldH" style="display:none"><label for="holeH">高さ H（Y方向, mm）</label><input id="holeH" type="number" step="0.1" inputmode="decimal" placeholder="例: 10" /></div>
+        <div id="fldH" style="display:none"><label for="holeH" id="holeHLabel">高さ H（Y方向, mm）</label><input id="holeH" type="number" step="0.1" inputmode="decimal" placeholder="例: 10" /></div>
         <div id="fldL" style="display:none"><label for="holeL">全長 L（長手, mm）</label><input id="holeL" type="number" step="0.1" inputmode="decimal" placeholder="例: 30" /></div>
+        <div id="fldN" style="display:none"><label for="holeN">辺数 N（3以上の整数）</label><input id="holeN" type="number" step="1" min="3" inputmode="numeric" placeholder="例: 6" /></div>
+        <div id="fldS" style="display:none"><label for="holeS">一辺の長さ (mm)</label><input id="holeS" type="number" step="0.1" inputmode="decimal" placeholder="例: 10" /></div>
+        <div id="fldOri" style="display:none"><label for="holeOri">向き</label><select id="holeOri"></select></div>
         <div id="fldDir" style="display:none"><label for="holeDir">長手方向</label>
           <select id="holeDir"><option value="H">横長（X方向）</option><option value="V">縦長（Y方向）</option></select></div>
       </div>
@@ -399,6 +407,22 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
       syncFromSteps();
       $("statusMsg").textContent = `✅ 直前の角に ${modeName} ${raw}mm を反映しました。`;
     }
+  });
+
+  $("closeOriginBtn").addEventListener("click", () => {
+    const say = (t, warn) => { $("stepMsg").innerHTML = warn ? `<span class="warn">⚠️ ${t}</span>` : `✅ ${t}`; $("statusMsg").innerHTML = warn ? `<span class="warn">⚠️ ${t}</span>` : `✅ ${t}`; };
+    if (!state.steps.length) return say("先に辺を1本以上入力してください。", true);
+    const e = stepsVertices(state.steps).pop(), q = (v) => Math.round(v * 1e6) / 1e6;
+    const x = Math.abs(e.x) < 1e-6 ? 0 : e.x, y = Math.abs(e.y) < 1e-6 ? 0 : e.y;
+    if (x === 0 && y === 0) return say("すでに原点に戻っています（図形は閉じています）。", true);
+    let step, what;
+    if (x === 0) { step = { kind: "ortho", dir: y > 0 ? "D" : "U", len: q(Math.abs(y)) }; what = `${dirLabel[step.dir]} ${step.len}`; }
+    else if (y === 0) { step = { kind: "ortho", dir: x > 0 ? "L" : "R", len: q(Math.abs(x)) }; what = `${dirLabel[step.dir]} ${step.len}`; }
+    else { step = { kind: "diag", dx: q(-x), dy: q(-y) }; what = `⟋ 斜め (ΔX:${formatSigned(q(-x))}, ΔY:${formatSigned(q(-y))})`; }
+    state.steps.push({ rAfter: 0, rDir: "out", cAfter: 0, ...step });
+    state.actionLog.push({ type: "step" });
+    state.pendingMod = null; updateHint(); syncFromSteps();
+    say(`原点へ戻る辺（${what}）を追加して閉じました。続けて「正R/逆R/C」を押すと、原点の角にも反映できます。`);
   });
 
   function commitDiagInput() {
@@ -708,16 +732,56 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
       const l = Number(h.l), w = Number(h.w);
       return w > 0 && l > w ? { type: "slot", cx, cy, l, w, dir: h.dir === "V" ? "V" : "H" } : null;
     }
+    if (h.type === "tri") {
+      const w = Number(h.w), hh = Number(h.h);
+      return w > 0 && hh > 0 ? { type: "tri", cx, cy, w, h: hh, ori: ["U", "D", "L", "R"].includes(h.ori) ? h.ori : "U" } : null;
+    }
+    if (h.type === "poly") {
+      const n = Number(h.n), sd = Number(h.s);
+      return Number.isInteger(n) && n >= 3 && n <= 100 && sd > 0 ? { type: "poly", cx, cy, n, s: sd, ori: h.ori === "V" ? "V" : "F" } : null;
+    }
     const d = Number(h.d);
     return d > 0 ? { type: "circle", cx, cy, d } : null;
   }
   function holeDesc(h) {
     if (h.type === "rect") return `矩形 ${h.w}×${h.h}`;
     if (h.type === "slot") return `長穴 全長${h.l}×幅${h.w}（${h.dir === "V" ? "縦" : "横"}）`;
+    if (h.type === "tri") return `三角形 底辺${h.w}×高さ${h.h}（頂点${{ U: "上", D: "下", L: "左", R: "右" }[h.ori] || "上"}）`;
+    if (h.type === "poly") return `${h.n}角形 一辺${h.s}（${h.ori === "V" ? "頂点が上" : "辺が下"}）`;
     return `円 Φ${h.d}`;
+  }
+  function polyHole(h, half) {
+    const P = (x, y) => ({ x, y });
+    let pts, start;
+    if (h.type === "tri") {
+      const w = h.w, hh = h.h, o = h.ori || "U";
+      if (o === "U") { pts = [P(h.cx - w / 2, h.cy - hh / 2), P(h.cx + w / 2, h.cy - hh / 2), P(h.cx, h.cy + hh / 2)]; start = P(h.cx, h.cy - hh / 2); }
+      else if (o === "D") { pts = [P(h.cx - w / 2, h.cy + hh / 2), P(h.cx + w / 2, h.cy + hh / 2), P(h.cx, h.cy - hh / 2)]; start = P(h.cx, h.cy + hh / 2); }
+      else if (o === "R") { pts = [P(h.cx - hh / 2, h.cy - w / 2), P(h.cx - hh / 2, h.cy + w / 2), P(h.cx + hh / 2, h.cy)]; start = P(h.cx - hh / 2, h.cy); }
+      else { pts = [P(h.cx + hh / 2, h.cy - w / 2), P(h.cx + hh / 2, h.cy + w / 2), P(h.cx - hh / 2, h.cy)]; start = P(h.cx + hh / 2, h.cy); }
+    } else {
+      const n = h.n, R = h.s / (2 * Math.sin(Math.PI / n)), th0 = h.ori === "V" ? Math.PI / 2 : -Math.PI / 2 - Math.PI / n;
+      pts = [];
+      for (let k = 0; k < n; k++) pts.push(P(h.cx + R * Math.cos(th0 + (2 * Math.PI * k) / n), h.cy + R * Math.sin(th0 + (2 * Math.PI * k) / n)));
+      for (let k = 0; k < n; k++) { const a = pts[k], b = pts[(k + 1) % n], m = P((a.x + b.x) / 2, (a.y + b.y) / 2); if (!start || m.y < start.y - 1e-9) start = m; }
+    }
+    if (polyArea(pts) > 0) pts = pts.slice().reverse();               // 時計回りにそろえる
+    const n = pts.length;
+    let k0 = 0, bd = Infinity, per = 0;
+    for (let k = 0; k < n; k++) {
+      const a = pts[k], b = pts[(k + 1) % n], d = Math.hypot((a.x + b.x) / 2 - start.x, (a.y + b.y) / 2 - start.y);
+      if (d < bd) { bd = d; k0 = k; }
+      per += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    const segs = [mkL(start, pts[(k0 + 1) % n])];
+    for (let i = 1; i < n; i++) segs.push(mkL(pts[(k0 + i) % n], pts[(k0 + i + 1) % n]));
+    segs.push(mkL(pts[k0], start));
+    const hf = Math.min(half, ((2 * Math.abs(polyArea(pts))) / per) * 0.9);   // 小さすぎる穴でカーフが潰れないように
+    return hf > 1e-6 ? offsetContour(segs, -hf, []) : segs;
   }
   function holeSegs(h, half) {
     const P = (x, y) => ({ x, y });
+    if (h.type === "tri" || h.type === "poly") return polyHole(h, half);
     if (h.type === "rect") {
       const w = Math.max(0.5, h.w - 2 * half), hh = Math.max(0.5, h.h - 2 * half);
       const x0 = h.cx - w / 2, x1 = h.cx + w / 2, y0 = h.cy - hh / 2, y1 = h.cy + hh / 2;
@@ -739,13 +803,16 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
   }
 
   function updateHoleFields() {
-    const t = $("holeType").value;
-    $("fldD").style.display = t === "circle" ? "" : "none";
-    $("fldW").style.display = t === "circle" ? "none" : "";
-    $("fldH").style.display = t === "rect" ? "" : "none";
-    $("fldL").style.display = t === "slot" ? "" : "none";
-    $("fldDir").style.display = t === "slot" ? "" : "none";
-    $("holeWLabel").textContent = t === "slot" ? "溝幅 W（短手, mm）" : "幅 W（X方向, mm）";
+    const t = $("holeType").value, show = (id, on) => { $(id).style.display = on ? "" : "none"; };
+    show("fldD", t === "circle");
+    show("fldW", t === "rect" || t === "slot" || t === "tri");
+    show("fldH", t === "rect" || t === "tri");
+    show("fldL", t === "slot"); show("fldDir", t === "slot");
+    show("fldN", t === "poly"); show("fldS", t === "poly"); show("fldOri", t === "tri" || t === "poly");
+    $("holeWLabel").textContent = t === "slot" ? "溝幅 W（短手, mm）" : t === "tri" ? "底辺の長さ W (mm)" : "幅 W（X方向, mm）";
+    $("holeHLabel").textContent = t === "tri" ? "高さ H（底辺から頂点まで, mm）" : "高さ H（Y方向, mm）";
+    const opts = t === "tri" ? [["U", "頂点が上"], ["D", "頂点が下"], ["L", "頂点が左"], ["R", "頂点が右"]] : [["F", "辺が下（水平）"], ["V", "頂点が上"]];
+    if (t === "tri" || t === "poly") $("holeOri").innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
   }
   $("holeType").addEventListener("change", updateHoleFields);
 
@@ -779,7 +846,9 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     const raw = { type, cx: parseNumInput($("holeX")), cy: parseNumInput($("holeY")) };
     if (type === "circle") raw.d = parseNumInput($("holeD"));
     else if (type === "rect") { raw.w = parseNumInput($("holeW")); raw.h = parseNumInput($("holeH")); }
-    else { raw.l = parseNumInput($("holeL")); raw.w = parseNumInput($("holeW")); raw.dir = $("holeDir").value; }
+    else if (type === "slot") { raw.l = parseNumInput($("holeL")); raw.w = parseNumInput($("holeW")); raw.dir = $("holeDir").value; }
+    else if (type === "tri") { raw.w = parseNumInput($("holeW")); raw.h = parseNumInput($("holeH")); raw.ori = $("holeOri").value; }
+    else { raw.n = parseNumInput($("holeN")); raw.s = parseNumInput($("holeS")); raw.ori = $("holeOri").value; }
     const hole = normalizeHole(raw);
     if (!hole) {
       const bad = [];
@@ -788,6 +857,8 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
       if (type === "circle" && !(raw.d > 0)) bad.push("穴径 Φ");
       if (type === "rect") { if (!(raw.w > 0)) bad.push("幅 W"); if (!(raw.h > 0)) bad.push("高さ H"); }
       if (type === "slot") { if (!(raw.w > 0)) bad.push("溝幅 W"); if (!(raw.l > 0)) bad.push("全長 L"); }
+      if (type === "tri") { if (!(raw.w > 0)) bad.push("底辺 W"); if (!(raw.h > 0)) bad.push("高さ H"); }
+      if (type === "poly") { if (!(Number.isInteger(raw.n) && raw.n >= 3 && raw.n <= 100)) bad.push("辺数 N（3〜100の整数）"); if (!(raw.s > 0)) bad.push("一辺の長さ"); }
       let msg = bad.length ? `⚠️ 未入力または不正な項目: ${bad.join("、")}` : "";
       if (type === "slot" && !bad.length && !(raw.l > raw.w)) msg = `⚠️ 全長 L(${raw.l}) は 溝幅 W(${raw.w}) より大きくしてください。`;
       $("holeMsg").innerHTML = `<span class="warn">${msg}</span>`;
@@ -1004,7 +1075,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
     const job = buildJob(warn);
     const lines = [
-      "; Generated by SnapCAM Proto v0.11.0",
+      "; Generated by SnapCAM Proto v0.12.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}, Outer: ${$("dirOuter").value}, Holes: ${$("dirHole").value}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       "G21 ; Millimeter units", "G90 ; Absolute positioning", "G17 G94",
@@ -1648,7 +1719,7 @@ R・Cの記号が無ければ空の配列にしてください。`;
       if (!line || /^(原点|#|;|\/\/|【)/.test(line)) return;
       const no = i + 1, bad = (msg) => errors.push(`行${no}「${raw.trim()}」: ${msg}`);
       if (/^穴/.test(line)) {
-        const body = line.replace(/^穴\s*\d*\s*:?\s*/, "");
+        const body = line.replace(/^穴\s*\d*\s*:?\s*/, "").replace(/([四五六七八九十])\s*角形/g, (m, k) => `${"四五六七八九十".indexOf(k) + 4}角形`);
         const cm = body.match(new RegExp("中心\\s*\\(?\\s*X?\\s*=?\\s*" + SN + "\\s*,\\s*Y?\\s*=?\\s*" + SN)) || body.match(new RegExp("X\\s*=?\\s*" + SN + "[^\\d+-]*Y\\s*=?\\s*" + SN, "i"));
         if (!cm) return bad("穴の中心が読めません（例: 中心(60, 60)）");
         const cx = Number(cm[1]), cy = Number(cm[2]);
@@ -1656,6 +1727,15 @@ R・Cの記号が無ければ空の配列にしてください。`;
         if (/矩形|角穴/.test(body)) {
           const sm = body.match(new RegExp(PN + "\\s*[×xX*]\\s*" + PN));
           h = sm ? normalizeHole({ type: "rect", cx, cy, w: Number(sm[1]), h: Number(sm[2]) }) : null;
+        } else if (/三角形/.test(body)) {
+          const wm = body.match(new RegExp("(?:底辺|幅)\\s*" + PN)), hm = body.match(new RegExp("高さ\\s*" + PN));
+          let tw = wm ? Number(wm[1]) : NaN, th = hm ? Number(hm[1]) : NaN;
+          if (!wm && !hm) { const sm = body.match(new RegExp(PN + "\\s*[×xX*]\\s*" + PN)); if (sm) { tw = Number(sm[1]); th = Number(sm[2]); } }
+          const om = body.match(/頂点\s*が?\s*([上下左右])/);
+          h = normalizeHole({ type: "tri", cx, cy, w: tw, h: th, ori: om ? { "上": "U", "下": "D", "左": "L", "右": "R" }[om[1]] : "U" });
+        } else if (/\d+\s*角形|正\s*\d+/.test(body)) {
+          const nm = body.match(/(\d+)\s*角形/) || body.match(/正\s*(\d+)/), sm = body.match(new RegExp("(?:一辺|辺長|辺)\\s*" + PN));
+          h = nm && sm ? normalizeHole({ type: "poly", cx, cy, n: Number(nm[1]), s: Number(sm[1]), ori: /頂点\s*が?\s*上/.test(body) ? "V" : "F" }) : null;
         } else if (/長穴|スロット/.test(body)) {
           const lm = body.match(new RegExp("全長\\s*" + PN)), wm = body.match(new RegExp("(?:溝幅|幅)\\s*" + PN));
           h = lm && wm ? normalizeHole({ type: "slot", cx, cy, l: Number(lm[1]), w: Number(wm[1]), dir: /縦/.test(body) ? "V" : "H" }) : null;
@@ -1663,7 +1743,7 @@ R・Cの記号が無ければ空の配列にしてください。`;
           const dm = body.match(new RegExp("(?:Φ|直径)\\s*" + PN));
           h = dm ? normalizeHole({ type: "circle", cx, cy, d: Number(dm[1]) }) : null;
         }
-        if (!h) return bad("穴の寸法が読めません（円: Φ5 ／ 矩形: 20×10 ／ 長穴: 全長30×幅8（横）。長穴は全長＞幅）");
+        if (!h) return bad("穴の寸法が読めません（円: Φ5 ／ 矩形: 20×10 ／ 長穴: 全長30×幅8（横）／ 三角形: 底辺30×高さ20 ／ 6角形 一辺10）");
         holes.push(h);
         return;
       }
