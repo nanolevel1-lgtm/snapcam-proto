@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.27</title>
+  <title>SnapCAM Proto v0.4.28</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -182,7 +182,14 @@
       display: flex;
       justify-content: center;
     }
-    canvas { max-width: 100%; height: auto; background: #090d16; border-radius: 8px; }
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 520px;
+      height: auto;
+      background: #090d16;
+      border-radius: 8px;
+    }
     .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
     .notes {
       background: var(--panel-2);
@@ -201,7 +208,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.27</h1>
+      <h1>SnapCAM Proto v0.4.28</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りボタンで即作図反映」・複数穴(X,Y)指定
       </div>
@@ -256,7 +263,7 @@
         <span>🟨 原点（最底辺左端 0,0）</span>
       </div>
       <div id="coordReadout" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
-        頂点数: 0 / 現在位置: (0, 0)
+        原点: (0, 0) / 頂点数: 0 / 現在位置: (0, 0)
       </div>
 
       <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
@@ -326,3 +333,37 @@
         <div class="row-actions">
           <button id="addHoleBtn" type="button">＋ 穴を追加</button>
           <button id="undoHoleBtn" type="button" class="secondary">直前の穴を取消</button>
+          <button id="clearHoleBtn" type="button" class="secondary">全穴を取消</button>
+        </div>
+        <div id="holeList" class="hole-list"></div>
+      </div>
+
+      <div class="row-actions" style="margin-top: 14px;">
+        <button id="finishInputBtn" type="button" class="ok-btn">✅ 入力完了 → Gコードを生成する</button>
+      </div>
+
+      <details style="margin-top: 12px;">
+        <summary style="cursor: pointer; color: var(--muted); font-size: 0.88rem;">頂点座標・穴JSONの詳細を確認/直接編集</summary>
+        <div style="margin-top: 8px;">
+          <label for="pointsText">頂点座標（X,Y mm）</label>
+          <textarea id="pointsText"></textarea>
+          <label for="holesText" style="margin-top: 8px;">穴リスト（JSON配列）</label>
+          <textarea id="holesText" style="min-height: 68px;">[]</textarea>
+        </div>
+      </details>
+    </div>
+
+    <div class="card" id="gcodeCard">
+      <h2>4. 加工条件 ＆ Gコード出力</h2>
+      <div class="grid-3">
+        <div>
+          <label for="kerfWidth">カーフ幅 (mm)</label>
+          <input id="kerfWidth" type="number" step="0.05" value="0" />
+        </div>
+        <div>
+          <label for="feedRate">送り速度 F (mm/min)</label>
+          <input id="feedRate" type="number" step="50" value="1800" />
+        </div>
+        <div>
+          <label for="pierceDelay">ピアス待機 P (sec)</label>
+          <input id="pierceDelay"
