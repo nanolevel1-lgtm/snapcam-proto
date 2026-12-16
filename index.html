@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.19</title>
+  <title>SnapCAM Proto v0.4.21</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -62,27 +62,22 @@
       border: none;
       font-weight: 700;
       cursor: pointer;
-      transition: background 0.15s ease;
+      transition: background 0.12s ease;
       touch-action: manipulation;
     }
     button:hover:not(:disabled) { background: var(--accent-hover); }
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      filter: grayscale(0.6);
-    }
     button.secondary { background: #334155; }
     button.secondary:hover:not(:disabled) { background: #475569; }
     button.ok-btn { background: #16a34a; }
     button.ok-btn:hover:not(:disabled) { background: #15803d; }
-    button.dir-btn { background: #1d4ed8; padding: 12px 6px; font-size: 0.96rem; }
-    button.dir-btn.active { background: #16a34a; outline: 2px solid #86efac; }
-    button.r-btn { background: #b45309; }
-    button.r-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
-    button.c-btn { background: #0e7490; }
-    button.c-btn.active { background: #0891b2; outline: 2px solid #a5f3fc; }
-    button.rdir-btn { background: #334155; padding: 9px 10px; font-size: 0.9rem; }
-    button.rdir-btn.active { background: #d97706; outline: 2px solid #fde68a; }
+    button.dir-btn { background: #1d4ed8; padding: 14px 6px; font-size: 0.98rem; }
+    button.dir-btn:active { background: #16a34a; transform: scale(0.98); }
+    button.r-out-btn { background: #b45309; padding: 11px 8px; font-size: 0.92rem; }
+    button.r-out-btn:hover:not(:disabled), button.r-out-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
+    button.r-in-btn { background: #92400e; padding: 11px 8px; font-size: 0.92rem; }
+    button.r-in-btn:hover:not(:disabled), button.r-in-btn.active { background: #d97706; outline: 2px solid #fde68a; }
+    button.c-btn { background: #0e7490; padding: 11px 8px; font-size: 0.92rem; }
+    button.c-btn:hover:not(:disabled), button.c-btn.active { background: #0891b2; outline: 2px solid #a5f3fc; }
     button.del-btn {
       width: auto;
       padding: 4px 10px;
@@ -98,23 +93,13 @@
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 6px;
-      margin-top: 8px;
-    }
-    .step-box {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 8px;
       margin-top: 10px;
     }
-    .step-action-row {
+    .rc-row {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
-    }
-    .step-action-row button {
-      padding: 11px 8px;
-      white-space: nowrap;
-      font-size: 0.92rem;
+      margin-top: 8px;
     }
     .diag-box {
       background: var(--panel-2);
@@ -128,12 +113,6 @@
       grid-template-columns: 1fr 1fr;
       gap: 8px;
       align-items: end;
-    }
-    .rdir-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 8px;
     }
     .step-list, .hole-list {
       background: var(--panel-2);
@@ -222,9 +201,9 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.19</h1>
+      <h1>SnapCAM Proto v0.4.21</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
-        原点（最底辺の左端 0,0）から時計回りに方向・斜め(ΔX,ΔY)・R（外/内）・C面取り・複数穴(x,y)指定 → カーフ補正付きGコード生成
+        原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・外R・内R・C面取りボタンで即作図反映」・複数穴(x,y)指定
       </div>
     </div>
 
@@ -266,7 +245,7 @@
     </div>
 
     <div class="card" id="previewCard">
-      <h2>3. 仕上がり・ツールパス確認 ＆ 方向・斜め・R/C入力</h2>
+      <h2>3. 仕上がり・ツールパス確認 ＆ 寸法→方向/外R/内R/Cで即作図</h2>
       <div class="preview-wrap">
         <canvas id="pathCanvas" width="520" height="420"></canvas>
       </div>
@@ -278,7 +257,9 @@
       </div>
 
       <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
-        <label>時計回り 方向・斜め入力（原点 0,0 スタート）</label>
+        <label>寸法（辺 mm / R半径 mm / C面取り mm）を入力 → 該当ボタンを押すと即反映</label>
+        <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm) を入力してください" />
+
         <div class="dpad">
           <button type="button" class="dir-btn" data-dir="U">↑ 上</button>
           <button type="button" class="dir-btn" data-dir="R">→ 右</button>
@@ -287,20 +268,10 @@
           <button type="button" class="dir-btn" data-dir="DIAG">⟋ 斜め</button>
         </div>
 
-        <div id="orthoInputArea">
-          <div class="step-box">
-            <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm) を入力" />
-            <div class="step-action-row">
-              <button id="addStepBtn" type="button">追加</button>
-              <button id="rModeBtn" type="button" class="r-btn">R 半径</button>
-              <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
-            </div>
-          </div>
-
-          <div class="rdir-row">
-            <button type="button" id="rOutBtn" class="rdir-btn active" data-rdir="out">Rの向き：外（膨らみ）</button>
-            <button type="button" id="rInBtn" class="rdir-btn" data-rdir="in">Rの向き：内（えぐり）</button>
-          </div>
+        <div class="rc-row">
+          <button id="rOutBtn" type="button" class="r-out-btn">外R（膨らみ）</button>
+          <button id="rInBtn" type="button" class="r-in-btn">内R（えぐり）</button>
+          <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
         </div>
 
         <div id="diagInputArea" class="diag-box" style="display: none;">
@@ -318,12 +289,12 @@
             </div>
           </div>
           <div class="row-actions">
-            <button id="addDiagBtn" type="button">＋ 斜め線を追加</button>
+            <button id="addDiagBtn" type="button">＋ 斜め線を即反映</button>
           </div>
         </div>
 
-        <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px;">
-          選択中: <strong>↑ 上</strong>（数値を入れて「追加」／角Rは「R 半径」、面取りは「C 面取り」）
+        <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 8px;">
+          辺は <strong>↑→↓←</strong>、角Rは半径を入れて <strong>外R（膨らみ）</strong> または <strong>内R（えぐり）</strong>、面取りはC寸法を入れて <strong>C 面取り</strong> を押してください。
         </div>
 
         <div id="stepHistory" class="step-list"></div>
@@ -404,10 +375,8 @@
       const state = {
         imageBase64: null,
         imageMime: "image/jpeg",
-        activeDir: "U",
-        rMode: false,
-        cMode: false,
-        rDir: "out",
+        diagOpen: false,
+        pendingMod: null, // "out" | "in" | "c" | null
         steps: [],
         actionLog: [],
         holes: []
@@ -415,8 +384,6 @@
 
       const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左", DIAG: "⟋ 斜め" };
       const $ = (id) => document.getElementById(id);
-
-      document.querySelectorAll("button").forEach((b) => { b.disabled = false; });
 
       try {
         $("apiKey").value = localStorage.getItem("snapcam_api_key") || "";
@@ -449,75 +416,172 @@
       });
 
       function updateHint() {
-        if (!state.activeDir) state.activeDir = "U";
-        const btns = document.querySelectorAll(".dir-btn");
-        btns.forEach((b) => b.classList.toggle("active", !state.rMode && !state.cMode && b.dataset.dir === state.activeDir));
-        $("rModeBtn").classList.toggle("active", state.rMode);
-        $("cModeBtn").classList.toggle("active", state.cMode);
-        $("rOutBtn").classList.toggle("active", state.rDir === "out");
-        $("rInBtn").classList.toggle("active", state.rDir === "in");
+        $("rOutBtn").classList.toggle("active", state.pendingMod === "out");
+        $("rInBtn").classList.toggle("active", state.pendingMod === "in");
+        $("cModeBtn").classList.toggle("active", state.pendingMod === "c");
+        $("diagInputArea").style.display = state.diagOpen ? "block" : "none";
 
-        const isDiag = state.activeDir === "DIAG" && !state.rMode && !state.cMode;
-        $("orthoInputArea").style.display = isDiag ? "none" : "block";
-        $("diagInputArea").style.display = isDiag ? "block" : "none";
-
-        const rDirText = state.rDir === "out" ? "外（膨らみ）" : "内（えぐり）";
-        const curDirLabel = dirLabel[state.activeDir] || "↑ 上";
-        if (state.rMode) {
-          $("inputHint").innerHTML = `角R入力モード（<strong>${rDirText}</strong>）: <strong>R半径 (mm)</strong> を入れて「追加」（※辺の長さは変わりません）`;
-          $("stepValueInput").placeholder = `R半径 (mm) を入力 [${state.rDir === "out" ? "外" : "内"}]`;
-        } else if (state.cMode) {
-          $("inputHint").innerHTML = `面取り(C)入力モード: <strong>C寸法 (mm)</strong> を入れて「追加」（※角をC寸法で斜めカット、辺の長さは変わりません）`;
+        if (state.pendingMod === "out") {
+          $("inputHint").innerHTML = "<strong>外R（膨らみ）</strong> 待機中：R半径を入力して「外R（膨らみ）」を押すか Enter で即反映します。";
+          $("stepValueInput").placeholder = "外R 半径 (mm) を入力";
+        } else if (state.pendingMod === "in") {
+          $("inputHint").innerHTML = "<strong>内R（えぐり）</strong> 待機中：R半径を入力して「内R（えぐり）」を押すか Enter で即反映します。";
+          $("stepValueInput").placeholder = "内R 半径 (mm) を入力";
+        } else if (state.pendingMod === "c") {
+          $("inputHint").innerHTML = "<strong>C 面取り</strong> 待機中：C寸法を入力して「C 面取り」を押すか Enter で即反映します。";
           $("stepValueInput").placeholder = "C面取り (mm) を入力";
-        } else if (isDiag) {
-          $("inputHint").innerHTML = `斜め入力モード: <strong>ΔX（横）</strong> と <strong>ΔY（縦）</strong> を入れて「＋ 斜め線を追加」`;
         } else {
-          $("inputHint").innerHTML = `選択中: <strong>${curDirLabel}</strong> ／ Rの向き: <strong>${rDirText}</strong>`;
-          $("stepValueInput").placeholder = `${curDirLabel} の寸法 (mm) を入力`;
+          $("inputHint").innerHTML = "辺は <strong>↑→↓←</strong>、角Rは半径を入れて <strong>外R（膨らみ）</strong> または <strong>内R（えぐり）</strong>、面取りはC寸法を入れて <strong>C 面取り</strong> を押してください。";
+          $("stepValueInput").placeholder = "寸法 (mm) を入力してください";
         }
       }
 
-      document.querySelectorAll(".dir-btn").forEach((btn) => {
-        btn.addEventListener("pointerdown", (e) => {
-          e.preventDefault();
-          state.rMode = false;
-          state.cMode = false;
-          state.activeDir = btn.dataset.dir || "U";
-          updateHint();
+      function applyModToLastStep(mode, val) {
+        if (state.steps.length === 0) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ 先に辺（上下左右）を追加してください。</span>';
+          return false;
+        }
+        const idx = state.steps.length - 1;
+        const lastStep = state.steps[idx];
+        state.actionLog.push({
+          type: "mod",
+          stepIndex: idx,
+          prevR: lastStep.rAfter,
+          prevRDir: lastStep.rDir,
+          prevC: lastStep.cAfter
         });
-        btn.addEventListener("click", (e) => {
-          e.preventDefault();
-          state.rMode = false;
-          state.cMode = false;
-          state.activeDir = btn.dataset.dir || "U";
-          updateHint();
-        });
-      });
 
-      $("rModeBtn").addEventListener("click", (e) => {
-        e.preventDefault();
-        state.rMode = !state.rMode;
-        if (state.rMode) state.cMode = false;
-        updateHint();
-      });
+        if (mode === "c") {
+          lastStep.cAfter = val;
+          lastStep.rAfter = 0;
+        } else {
+          lastStep.rAfter = val;
+          lastStep.rDir = mode; // "out" | "in"
+          lastStep.cAfter = 0;
+        }
+        return true;
+      }
 
-      $("cModeBtn").addEventListener("click", (e) => {
-        e.preventDefault();
-        state.cMode = !state.cMode;
-        if (state.cMode) state.rMode = false;
+      function handleModButton(mode, labelText) {
+        const raw = parseFloat($("stepValueInput").value);
+        if (Number.isFinite(raw) && raw > 0) {
+          if (applyModToLastStep(mode, raw)) {
+            $("stepValueInput").value = "";
+            state.pendingMod = null;
+            updateHint();
+            syncFromSteps();
+            $("statusMsg").textContent = `✅ 直前の角に ${labelText} ${raw}mm を反映しました。`;
+          }
+          return;
+        }
+        state.pendingMod = state.pendingMod === mode ? null : mode;
         updateHint();
-      });
+        if (state.pendingMod) {
+          $("statusMsg").textContent = `👉 ${labelText} の寸法 (mm) を入力してもう一度ボタンを押すか Enter を押してください。`;
+          $("stepValueInput").focus();
+        }
+      }
 
       $("rOutBtn").addEventListener("click", (e) => {
         e.preventDefault();
-        state.rDir = "out";
-        updateHint();
+        handleModButton("out", "外R（膨らみ）");
       });
 
       $("rInBtn").addEventListener("click", (e) => {
         e.preventDefault();
-        state.rDir = "in";
-        updateHint();
+        handleModButton("in", "内R（えぐり）");
+      });
+
+      $("cModeBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        handleModButton("c", "C面取り");
+      });
+
+      document.querySelectorAll(".dir-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          const dir = btn.dataset.dir;
+          if (dir === "DIAG") {
+            state.diagOpen = !state.diagOpen;
+            state.pendingMod = null;
+            updateHint();
+            return;
+          }
+
+          const raw = parseFloat($("stepValueInput").value);
+          if (!Number.isFinite(raw) || raw <= 0) {
+            $("statusMsg").innerHTML = `<span class="warn">⚠️ ${dirLabel[dir]} を押す前に、0より大きい寸法 (mm) を入力してください。</span>`;
+            $("stepValueInput").focus();
+            return;
+          }
+
+          state.steps.push({
+            kind: "ortho",
+            dir,
+            len: raw,
+            rAfter: 0,
+            rDir: "out",
+            cAfter: 0
+          });
+          state.actionLog.push({ type: "step" });
+          state.pendingMod = null;
+          $("stepValueInput").value = "";
+          updateHint();
+          syncFromSteps();
+          $("statusMsg").textContent = `✅ ${dirLabel[dir]} ${raw}mm を作図に反映しました。`;
+        });
+      });
+
+      $("stepValueInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (!state.pendingMod) return;
+          const raw = parseFloat($("stepValueInput").value);
+          if (!Number.isFinite(raw) || raw <= 0) return;
+          const modeName = state.pendingMod === "out" ? "外R（膨らみ）" : state.pendingMod === "in" ? "内R（えぐり）" : "C面取り";
+          if (applyModToLastStep(state.pendingMod, raw)) {
+            $("stepValueInput").value = "";
+            state.pendingMod = null;
+            updateHint();
+            syncFromSteps();
+            $("statusMsg").textContent = `✅ 直前の角に ${modeName} ${raw}mm を反映しました。`;
+          }
+        }
+      });
+
+      function commitDiagInput() {
+        const dx = parseFloat($("diagDx").value);
+        const dy = parseFloat($("diagDy").value);
+        const nDx = Number.isFinite(dx) ? dx : 0;
+        const nDy = Number.isFinite(dy) ? dy : 0;
+        if (Math.hypot(nDx, nDy) <= 0) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ ΔX または ΔY に0以外の移動量を入力してください。</span>';
+          return;
+        }
+
+        state.steps.push({
+          kind: "diag",
+          dx: nDx,
+          dy: nDy,
+          rAfter: 0,
+          rDir: "out",
+          cAfter: 0
+        });
+        state.actionLog.push({ type: "step" });
+        $("diagDx").value = "";
+        $("diagDy").value = "";
+        syncFromSteps();
+        $("statusMsg").textContent = `✅ 斜め (ΔX:${formatSigned(nDx)}, ΔY:${formatSigned(nDy)}) を作図に反映しました。`;
+      }
+
+      $("addDiagBtn").addEventListener("click", commitDiagInput);
+      ["diagDx", "diagDy"].forEach((id) => {
+        $(id).addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitDiagInput();
+          }
+        });
       });
 
       function dirVec(dir) {
@@ -585,4 +649,193 @@
         for (let i = 0; i < steps.length; i++) {
           const s = steps[i];
           const d1 = getStepDelta(s);
-          const nx = cx
+          const nx = cx + d1.dx;
+          const ny = cy + d1.dy;
+          const len1 = Math.hypot(d1.dx, d1.dy);
+
+          const rReq = Number(s.rAfter) || 0;
+          const cReq = Number(s.cAfter) || 0;
+
+          if (i + 1 < steps.length && (rReq > 0 || cReq > 0)) {
+            const nextStep = steps[i + 1];
+            const d2 = getStepDelta(nextStep);
+            const len2 = Math.hypot(d2.dx, d2.dy);
+
+            if (len1 > 1e-6 && len2 > 1e-6) {
+              const u1x = -d1.dx / len1;
+              const u1y = -d1.dy / len1;
+              const u2x = d2.dx / len2;
+              const u2y = d2.dy / len2;
+
+              if (cReq > 0) {
+                const c = Math.min(cReq, len1 * 0.45, len2 * 0.45);
+                pts.push({ x: nx + u1x * c, y: ny + u1y * c });
+                pts.push({ x: nx + u2x * c, y: ny + u2y * c });
+              } else if (rReq > 0) {
+                const r = Math.min(rReq, len1 * 0.45, len2 * 0.45);
+                const p0 = { x: nx + u1x * r, y: ny + u1y * r };
+                const p2 = { x: nx + u2x * r, y: ny + u2y * r };
+                const arcPts = buildTrueRadiusArc(p0, p2, { x: nx, y: ny }, d1, d2, r, s.rDir || "out", 20);
+                for (const ap of arcPts) {
+                  pts.push(ap);
+                }
+              }
+            } else {
+              pts.push({ x: nx, y: ny });
+            }
+          } else {
+            pts.push({ x: nx, y: ny });
+          }
+
+          cx = nx;
+          cy = ny;
+        }
+
+        return pts;
+      }
+
+      function roundNum(v) {
+        return Math.round(v * 1000) / 1000;
+      }
+
+      function formatSigned(v) {
+        return v >= 0 ? `+${v}` : `${v}`;
+      }
+
+      function syncFromSteps() {
+        const pts = buildPointsFromSteps(state.steps);
+        $("pointsText").value = pts.map((p) => `${roundNum(p.x)},${roundNum(p.y)}`).join("\n");
+
+        $("stepHistory").innerHTML = state.steps.length === 0
+          ? '<span style="color: var(--muted);">原点 (0,0) からスタートします。寸法を入力して ↑ → ↓ ← ボタンを押してください。</span>'
+          : state.steps.map((s, idx) => {
+              const body = s.kind === "diag"
+                ? `⟋ 斜め (ΔX:${formatSigned(s.dx)}, ΔY:${formatSigned(s.dy)})`
+                : `${dirLabel[s.dir] || "↑ 上"} ${s.len}`;
+              let modBadge = "";
+              if (s.rAfter > 0) {
+                modBadge = `<span class="corner-badge">R${s.rAfter}:${s.rDir === "in" ? "内" : "外"}</span>`;
+              } else if (s.cAfter > 0) {
+                modBadge = `<span class="chamfer-badge">C${s.cAfter}</span>`;
+              }
+              return `<span class="step-group">#${idx + 1} <span class="edge-badge">${body}</span>${modBadge}</span>`;
+            }).join("");
+
+        drawPreview();
+      }
+
+      $("undoStepBtn").addEventListener("click", () => {
+        if (state.actionLog.length === 0) return;
+        const lastAction = state.actionLog.pop();
+        if (lastAction.type === "mod") {
+          const target = state.steps[lastAction.stepIndex];
+          if (target) {
+            target.rAfter = lastAction.prevR;
+            target.rDir = lastAction.prevRDir;
+            target.cAfter = lastAction.prevC;
+            $("statusMsg").textContent = `↩️ #${lastAction.stepIndex + 1} の R/C 指定だけを解除しました。`;
+          }
+        } else {
+          state.steps.pop();
+          $("statusMsg").textContent = "↩️ 直前の辺ステップを削除しました。";
+        }
+        syncFromSteps();
+      });
+
+      $("clearStepBtn").addEventListener("click", () => {
+        state.steps = [];
+        state.actionLog = [];
+        state.pendingMod = null;
+        updateHint();
+        syncFromSteps();
+        $("gcodeOutput").value = "";
+        $("statusMsg").textContent = "✅ ステップをクリアしました。";
+      });
+
+      function parsePointsText(text) {
+        return text
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const parts = line.split(/[,\s]+/).map(Number);
+            return { x: Number.isFinite(parts[0]) ? parts[0] : 0, y: Number.isFinite(parts[1]) ? parts[1] : 0 };
+          });
+      }
+
+      function parseHolesText(text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (!Array.isArray(parsed)) return [];
+          return parsed
+            .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
+            .map((h) => ({
+              type: "circle",
+              cx: Number(h.cx),
+              cy: Number(h.cy),
+              d: Number(h.d)
+            }));
+        } catch {
+          return [];
+        }
+      }
+
+      function renderHolesUI() {
+        $("holesText").value = JSON.stringify(state.holes, null, 2);
+        const listEl = $("holeList");
+
+        if (state.holes.length === 0) {
+          listEl.innerHTML = '<span style="color: var(--muted);">登録された穴はありません。x, y, 直径 Φ を入れて「＋ 穴を追加」を押してください。</span>';
+        } else {
+          listEl.innerHTML = "";
+          state.holes.forEach((h, idx) => {
+            const row = document.createElement("div");
+            row.className = "hole-item";
+
+            const text = document.createElement("span");
+            text.textContent = `穴 #${idx + 1} : x=${h.cx}, y=${h.cy}, Φ${h.d}`;
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "del-btn";
+            delBtn.textContent = "× 取消";
+            delBtn.addEventListener("click", () => {
+              state.holes.splice(idx, 1);
+              renderHolesUI();
+              drawPreview();
+              $("statusMsg").textContent = `✅ 穴 #${idx + 1} を取消しました。`;
+            });
+
+            row.appendChild(text);
+            row.appendChild(delBtn);
+            listEl.appendChild(row);
+          });
+        }
+      }
+
+      $("addHoleBtn").addEventListener("click", () => {
+        const cx = parseFloat($("holeX").value);
+        const cy = parseFloat($("holeY").value);
+        const d = parseFloat($("holeD").value);
+        if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(d) || d <= 0) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ 穴の x, y, 直径 Φ を正しく入力してください。</span>';
+          return;
+        }
+        state.holes.push({ type: "circle", cx, cy, d });
+        renderHolesUI();
+        drawPreview();
+        $("statusMsg").textContent = `✅ 穴 #${state.holes.length}（x:${cx}, y:${cy}, Φ${d}）を追加しました。`;
+      });
+
+      $("undoHoleBtn").addEventListener("click", () => {
+        if (state.holes.length === 0) return;
+        const removed = state.holes.pop();
+        renderHolesUI();
+        drawPreview();
+        $("statusMsg").textContent = `✅ 直前の穴（x:${removed.cx}, y:${removed.cy}, Φ${removed.d}）を取消しました。`;
+      });
+
+      $("clearHoleBtn").addEventListener("click", () => {
+        state.holes = [];
+        renderHolesUI();
+        drawPreview
