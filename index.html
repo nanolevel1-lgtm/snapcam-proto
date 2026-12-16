@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.18</title>
+  <title>SnapCAM Proto v0.4.19</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -63,6 +63,7 @@
       font-weight: 700;
       cursor: pointer;
       transition: background 0.15s ease;
+      touch-action: manipulation;
     }
     button:hover:not(:disabled) { background: var(--accent-hover); }
     button:disabled {
@@ -221,7 +222,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.18</h1>
+      <h1>SnapCAM Proto v0.4.19</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに方向・斜め(ΔX,ΔY)・R（外/内）・C面取り・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
@@ -304,4 +305,284 @@
 
         <div id="diagInputArea" class="diag-box" style="display: none;">
           <div style="font-size: 0.84rem; color: #7dd3fc; margin-bottom: 6px;">
-            斜め線入力（
+            斜め線入力（現在地からの移動量：横 ΔX [右+ / 左-]、縦 ΔY [上+ / 下-]）
+          </div>
+          <div class="diag-grid">
+            <div>
+              <label for="diagDx">ΔX 横移動 (mm)</label>
+              <input id="diagDx" type="number" step="0.1" inputmode="decimal" placeholder="例: 30 または -20" />
+            </div>
+            <div>
+              <label for="diagDy">ΔY 縦移動 (mm)</label>
+              <input id="diagDy" type="number" step="0.1" inputmode="decimal" placeholder="例: 20 または -15" />
+            </div>
+          </div>
+          <div class="row-actions">
+            <button id="addDiagBtn" type="button">＋ 斜め線を追加</button>
+          </div>
+        </div>
+
+        <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px;">
+          選択中: <strong>↑ 上</strong>（数値を入れて「追加」／角Rは「R 半径」、面取りは「C 面取り」）
+        </div>
+
+        <div id="stepHistory" class="step-list"></div>
+        <div class="row-actions">
+          <button id="undoStepBtn" type="button" class="secondary">1つ戻す（R/C解除→辺削除）</button>
+          <button id="clearStepBtn" type="button" class="secondary">クリア</button>
+        </div>
+      </div>
+
+      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+        <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm — 複数追加＆個別取消可）</label>
+        <div class="grid-3">
+          <div>
+            <label for="holeX">穴 x (mm)</label>
+            <input id="holeX" type="number" step="0.1" inputmode="decimal" placeholder="例: 30" />
+          </div>
+          <div>
+            <label for="holeY">穴 y (mm)</label>
+            <input id="holeY" type="number" step="0.1" inputmode="decimal" placeholder="例: 60" />
+          </div>
+          <div>
+            <label for="holeD">穴径 Φ (mm)</label>
+            <input id="holeD" type="number" step="0.1" inputmode="decimal" placeholder="例: 7" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <button id="addHoleBtn" type="button">＋ 穴を追加</button>
+          <button id="undoHoleBtn" type="button" class="secondary">直前の穴を取消</button>
+          <button id="clearHoleBtn" type="button" class="secondary">全穴を取消</button>
+        </div>
+        <div id="holeList" class="hole-list"></div>
+      </div>
+
+      <div class="row-actions" style="margin-top: 14px;">
+        <button id="finishInputBtn" type="button" class="ok-btn">✅ 入力完了 → Gコードを生成する</button>
+      </div>
+
+      <details style="margin-top: 12px;">
+        <summary style="cursor: pointer; color: var(--muted); font-size: 0.88rem;">頂点座標・穴JSONの詳細を確認/直接編集</summary>
+        <div style="margin-top: 8px;">
+          <label for="pointsText">頂点座標（X,Y mm）</label>
+          <textarea id="pointsText"></textarea>
+          <label for="holesText" style="margin-top: 8px;">穴リスト（JSON配列）</label>
+          <textarea id="holesText" style="min-height: 68px;">[]</textarea>
+        </div>
+      </details>
+    </div>
+
+    <div class="card" id="gcodeCard">
+      <h2>4. 加工条件 ＆ Gコード出力</h2>
+      <div class="grid-3">
+        <div>
+          <label for="kerfWidth">カーフ幅 (mm)</label>
+          <input id="kerfWidth" type="number" step="0.05" value="0" />
+        </div>
+        <div>
+          <label for="feedRate">送り速度 F (mm/min)</label>
+          <input id="feedRate" type="number" step="50" value="1800" />
+        </div>
+        <div>
+          <label for="pierceDelay">ピアス待機 P (sec)</label>
+          <input id="pierceDelay" type="number" step="0.05" value="0.5" />
+        </div>
+      </div>
+      <div class="row-actions">
+        <button id="genGcodeBtn" type="button">⚙️ Gコードを生成する</button>
+        <button id="copyGcodeBtn" class="secondary" type="button">コピー</button>
+      </div>
+      <div style="margin-top: 12px;">
+        <label for="gcodeOutput">生成Gコード</label>
+        <textarea id="gcodeOutput" readonly placeholder="ここにGコードが出力されます"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const state = {
+        imageBase64: null,
+        imageMime: "image/jpeg",
+        activeDir: "U",
+        rMode: false,
+        cMode: false,
+        rDir: "out",
+        steps: [],
+        actionLog: [],
+        holes: []
+      };
+
+      const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左", DIAG: "⟋ 斜め" };
+      const $ = (id) => document.getElementById(id);
+
+      document.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+
+      try {
+        $("apiKey").value = localStorage.getItem("snapcam_api_key") || "";
+        const savedModel = localStorage.getItem("snapcam_model");
+        if (savedModel) $("modelSelect").value = savedModel;
+      } catch (_) {}
+
+      $("saveKeyBtn").addEventListener("click", () => {
+        try {
+          localStorage.setItem("snapcam_api_key", $("apiKey").value.trim());
+          localStorage.setItem("snapcam_model", $("modelSelect").value);
+          $("statusMsg").textContent = "✅ API設定を保存しました。";
+        } catch (_) {
+          $("statusMsg").textContent = "⚠️ ブラウザの保存領域にアクセスできませんでした。";
+        }
+      });
+
+      $("imageInput").addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        state.imageMime = file.type || "image/jpeg";
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result);
+          $("imgPreview").src = result;
+          $("imgPreviewBox").style.display = "block";
+          state.imageBase64 = result.split(",")[1];
+        };
+        reader.readAsDataURL(file);
+      });
+
+      function updateHint() {
+        if (!state.activeDir) state.activeDir = "U";
+        const btns = document.querySelectorAll(".dir-btn");
+        btns.forEach((b) => b.classList.toggle("active", !state.rMode && !state.cMode && b.dataset.dir === state.activeDir));
+        $("rModeBtn").classList.toggle("active", state.rMode);
+        $("cModeBtn").classList.toggle("active", state.cMode);
+        $("rOutBtn").classList.toggle("active", state.rDir === "out");
+        $("rInBtn").classList.toggle("active", state.rDir === "in");
+
+        const isDiag = state.activeDir === "DIAG" && !state.rMode && !state.cMode;
+        $("orthoInputArea").style.display = isDiag ? "none" : "block";
+        $("diagInputArea").style.display = isDiag ? "block" : "none";
+
+        const rDirText = state.rDir === "out" ? "外（膨らみ）" : "内（えぐり）";
+        const curDirLabel = dirLabel[state.activeDir] || "↑ 上";
+        if (state.rMode) {
+          $("inputHint").innerHTML = `角R入力モード（<strong>${rDirText}</strong>）: <strong>R半径 (mm)</strong> を入れて「追加」（※辺の長さは変わりません）`;
+          $("stepValueInput").placeholder = `R半径 (mm) を入力 [${state.rDir === "out" ? "外" : "内"}]`;
+        } else if (state.cMode) {
+          $("inputHint").innerHTML = `面取り(C)入力モード: <strong>C寸法 (mm)</strong> を入れて「追加」（※角をC寸法で斜めカット、辺の長さは変わりません）`;
+          $("stepValueInput").placeholder = "C面取り (mm) を入力";
+        } else if (isDiag) {
+          $("inputHint").innerHTML = `斜め入力モード: <strong>ΔX（横）</strong> と <strong>ΔY（縦）</strong> を入れて「＋ 斜め線を追加」`;
+        } else {
+          $("inputHint").innerHTML = `選択中: <strong>${curDirLabel}</strong> ／ Rの向き: <strong>${rDirText}</strong>`;
+          $("stepValueInput").placeholder = `${curDirLabel} の寸法 (mm) を入力`;
+        }
+      }
+
+      document.querySelectorAll(".dir-btn").forEach((btn) => {
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          state.rMode = false;
+          state.cMode = false;
+          state.activeDir = btn.dataset.dir || "U";
+          updateHint();
+        });
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          state.rMode = false;
+          state.cMode = false;
+          state.activeDir = btn.dataset.dir || "U";
+          updateHint();
+        });
+      });
+
+      $("rModeBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        state.rMode = !state.rMode;
+        if (state.rMode) state.cMode = false;
+        updateHint();
+      });
+
+      $("cModeBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        state.cMode = !state.cMode;
+        if (state.cMode) state.rMode = false;
+        updateHint();
+      });
+
+      $("rOutBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        state.rDir = "out";
+        updateHint();
+      });
+
+      $("rInBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        state.rDir = "in";
+        updateHint();
+      });
+
+      function dirVec(dir) {
+        if (dir === "U") return { x: 0, y: 1 };
+        if (dir === "D") return { x: 0, y: -1 };
+        if (dir === "R") return { x: 1, y: 0 };
+        return { x: -1, y: 0 };
+      }
+
+      function getStepDelta(s) {
+        if (s.kind === "diag") {
+          return { dx: Number(s.dx) || 0, dy: Number(s.dy) || 0 };
+        }
+        const v = dirVec(s.dir || "R");
+        const len = Number(s.len) || 0;
+        return { dx: v.x * len, dy: v.y * len };
+      }
+
+      function buildTrueRadiusArc(p0, p2, corner, d1, d2, r, rDir, segs = 20) {
+        const len1 = Math.hypot(d1.dx, d1.dy);
+        const len2 = Math.hypot(d2.dx, d2.dy);
+        if (len1 < 1e-6 || len2 < 1e-6) return [p0, p2];
+
+        const mx = (p0.x + p2.x) * 0.5;
+        const my = (p0.y + p2.y) * 0.5;
+        let vx = corner.x - mx;
+        let vy = corner.y - my;
+        const vLen = Math.hypot(vx, vy);
+        if (vLen < 1e-6) return [p0, p2];
+        vx /= vLen;
+        vy /= vLen;
+
+        const dirSign = rDir === "out" ? -1 : 1;
+        const chordHalf = Math.hypot(p2.x - p0.x, p2.y - p0.y) * 0.5;
+        const rad = Math.max(r, chordHalf);
+        const h = Math.sqrt(Math.max(0, rad * rad - chordHalf * chordHalf));
+
+        const centerX = mx + vx * dirSign * h;
+        const centerY = my + vy * dirSign * h;
+
+        const a0 = Math.atan2(p0.y - centerY, p0.x - centerX);
+        const a2 = Math.atan2(p2.y - centerY, p2.x - centerX);
+
+        let diff = a2 - a0;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        const pts = [];
+        for (let i = 0; i <= segs; i++) {
+          const a = a0 + (diff * i) / segs;
+          pts.push({
+            x: centerX + Math.cos(a) * rad,
+            y: centerY + Math.sin(a) * rad
+          });
+        }
+        return pts;
+      }
+
+      function buildPointsFromSteps(steps) {
+        if (!steps || steps.length === 0) return [];
+        const pts = [{ x: 0, y: 0 }];
+        let cx = 0;
+        let cy = 0;
+
+        for (let i = 0; i < steps.length; i++) {
+          const s = steps[i];
+          const d1 = getStepDelta(s);
+          const nx = cx
