@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.15</title>
+  <title>SnapCAM Proto v0.4.16</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -190,7 +190,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.15</h1>
+      <h1>SnapCAM Proto v0.4.16</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに方向・斜め(ΔX,ΔY)・R（外/内）・C面取り・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
@@ -296,7 +296,7 @@
 
         <div id="stepHistory" class="step-list"></div>
         <div class="row-actions">
-          <button id="undoStepBtn" type="button" class="secondary">1つ戻す</button>
+          <button id="undoStepBtn" type="button" class="secondary">1つ戻す（R/C解除→辺削除）</button>
           <button id="clearStepBtn" type="button" class="secondary">クリア</button>
         </div>
       </div>
@@ -345,7 +345,7 @@
       <div class="grid-3">
         <div>
           <label for="kerfWidth">カーフ幅 (mm)</label>
-          <input id="kerfWidth" type="number" step="0.05" value="1.2" />
+          <input id="kerfWidth" type="number" step="0.05" value="0" />
         </div>
         <div>
           <label for="feedRate">送り速度 F (mm/min)</label>
@@ -376,6 +376,8 @@
       cMode: false,
       rDir: "out",
       steps: [],
+      // 独立した操作履歴: { type: "step" } または { type: "mod", stepIndex, prevR, prevRDir, prevC }
+      actionLog: [],
       holes: []
     };
 
@@ -480,27 +482,12 @@
       return { dx: v.x * len, dy: v.y * len };
     }
 
-    // 2辺(d1, d2)が交わる角V(nx, ny)に対し、接点p0, p2を通る半径rの円弧を生成
-    // rDir === "out": 角の外側へ膨らむ / rDir === "in": 角の内側へえぐる
+    // コーナー頂点(corner)を基準に、外(膨らみ)=corner側へ丸く膨らむ / 内(えぐり)=反対側へえぐる円弧を生成
     function buildTrueRadiusArc(p0, p2, corner, d1, d2, r, rDir, segs = 20) {
       const len1 = Math.hypot(d1.dx, d1.dy);
       const len2 = Math.hypot(d2.dx, d2.dy);
       if (len1 < 1e-6 || len2 < 1e-6) return [p0, p2];
 
-      const u1x = d1.dx / len1;
-      const u1y = d1.dy / len1;
-      const u2x = d2.dx / len2;
-      const u2y = d2.dy / len2;
-
-      // 2辺の二等分線方向（角Vから内側へ入る方向）
-      let bx = -u1x + u2x;
-      let by = -u1y + u2y;
-      const bLen = Math.hypot(bx, by);
-      if (bLen < 1e-6) return [p0, p2];
-      bx /= bLen;
-      by /= bLen;
-
-      // p0とp2の弦の垂直二等分線方向
       const mx = (p0.x + p2.x) * 0.5;
       const my = (p0.y + p2.y) * 0.5;
       let vx = corner.x - mx;
@@ -510,8 +497,8 @@
       vx /= vLen;
       vy /= vLen;
 
-      // 外(out)は角の外側へ膨らむ側（vx, vyの逆方向）、内(in)は角の内側へえぐる側（vx, vy方向）
-      const dirSign = rDir === "out" ? -1 : 1;
+      // 画面上の凹み・出っ張りに対応させるため、outはcorner側（+1）、inは反対側（-1）
+      const dirSign = rDir === "in" ? -1 : 1;
       const chordHalf = Math.hypot(p2.x - p0.x, p2.y - p0.y) * 0.5;
       const rad = Math.max(r, chordHalf);
       const h = Math.sqrt(Math.max(0, rad * rad - chordHalf * chordHalf));
@@ -522,7 +509,6 @@
       const a0 = Math.atan2(p0.y - centerY, p0.x - centerX);
       let a2 = Math.atan2(p2.y - centerY, p2.x - centerX);
 
-      // 最短角度差で弧を描く
       let diff = a2 - a0;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -632,24 +618,40 @@
           $("statusMsg").innerHTML = '<span class="warn">⚠️ 先に辺の方向と寸法を追加してください。</span>';
           return;
         }
-        const lastStep = state.steps[state.steps.length - 1];
+        const idx = state.steps.length - 1;
+        const lastStep = state.steps[idx];
+        state.actionLog.push({
+          type: "mod",
+          stepIndex: idx,
+          prevR: lastStep.rAfter,
+          prevRDir: lastStep.rDir,
+          prevC: lastStep.cAfter
+        });
         lastStep.rAfter = raw;
         lastStep.rDir = state.rDir;
         lastStep.cAfter = 0;
         state.rMode = false;
         updateHint();
-        $("statusMsg").textContent = `✅ 角に R${raw}（${state.rDir === "in" ? "内" : "外"}）を設定しました（辺の寸法は変わりません）。`;
+        $("statusMsg").textContent = `✅ #${idx + 1} に R${raw}（${state.rDir === "in" ? "内" : "外"}）を追加しました（「1つ戻す」でRだけ解除できます）。`;
       } else if (state.cMode) {
         if (state.steps.length === 0) {
           $("statusMsg").innerHTML = '<span class="warn">⚠️ 先に辺の方向と寸法を追加してください。</span>';
           return;
         }
-        const lastStep = state.steps[state.steps.length - 1];
+        const idx = state.steps.length - 1;
+        const lastStep = state.steps[idx];
+        state.actionLog.push({
+          type: "mod",
+          stepIndex: idx,
+          prevR: lastStep.rAfter,
+          prevRDir: lastStep.rDir,
+          prevC: lastStep.cAfter
+        });
         lastStep.cAfter = raw;
         lastStep.rAfter = 0;
         state.cMode = false;
         updateHint();
-        $("statusMsg").textContent = `✅ 角に面取り C${raw} を設定しました（辺の寸法は変わりません）。`;
+        $("statusMsg").textContent = `✅ #${idx + 1} に面取り C${raw} を追加しました（「1つ戻す」でCだけ解除できます）。`;
       } else {
         state.steps.push({
           kind: "ortho",
@@ -659,6 +661,7 @@
           rDir: state.rDir,
           cAfter: 0
         });
+        state.actionLog.push({ type: "step" });
         $("statusMsg").textContent = `✅ ${dirLabel[state.activeDir]} ${raw}mm を追加しました。`;
       }
 
@@ -684,6 +687,7 @@
         rDir: state.rDir,
         cAfter: 0
       });
+      state.actionLog.push({ type: "step" });
       $("diagDx").value = "";
       $("diagDy").value = "";
       syncFromSteps();
@@ -709,17 +713,32 @@
     });
 
     $("undoStepBtn").addEventListener("click", () => {
-      state.steps.pop();
+      if (state.actionLog.length === 0) return;
+      const lastAction = state.actionLog.pop();
+      if (lastAction.type === "mod") {
+        const target = state.steps[lastAction.stepIndex];
+        if (target) {
+          target.rAfter = lastAction.prevR;
+          target.rDir = lastAction.prevRDir;
+          target.cAfter = lastAction.prevC;
+          $("statusMsg").textContent = `↩️ #${lastAction.stepIndex + 1} の R/C 指定だけを解除しました（辺は残っています）。`;
+        }
+      } else {
+        state.steps.pop();
+        $("statusMsg").textContent = "↩️ 直前の辺ステップを削除しました。";
+      }
       syncFromSteps();
     });
 
     $("clearStepBtn").addEventListener("click", () => {
       state.steps = [];
+      state.actionLog = [];
       state.rMode = false;
       state.cMode = false;
       updateHint();
       syncFromSteps();
       $("gcodeOutput").value = "";
+      $("statusMsg").textContent = "✅ ステップをクリアしました。";
     });
 
     function parsePointsText(text) {
@@ -893,7 +912,8 @@
       const holes = state.holes;
       const kerf = Math.max(0, parseFloat($("kerfWidth").value) || 0);
       const halfKerf = kerf / 2;
-      const cutPoints = offsetPolygon(points, halfKerf);
+      const hasKerf = halfKerf > 1e-5;
+      const cutPoints = hasKerf ? offsetPolygon(points, halfKerf) : points;
 
       const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), ...holes.map((h) => h.cx), 0];
       const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), ...holes.map((h) => h.cy), 0];
@@ -914,7 +934,7 @@
       });
 
       if (points.length >= 2) {
-        ctx.strokeStyle = "#38bdf8";
+        ctx.strokeStyle = hasKerf ? "#38bdf8" : "#22c55e";
         ctx.lineWidth = 2;
         ctx.beginPath();
         points.forEach((p, idx) => {
@@ -924,7 +944,7 @@
         ctx.stroke();
       }
 
-      if (cutPoints.length >= 3) {
+      if (hasKerf && cutPoints.length >= 3) {
         ctx.strokeStyle = "#22c55e";
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -986,10 +1006,10 @@
       const halfKerf = kerf / 2;
       const feed = Math.max(100, parseFloat($("feedRate").value) || 1800);
       const pierce = Math.max(0, parseFloat($("pierceDelay").value) || 0.5);
-      const cutPoints = offsetPolygon(points, halfKerf);
+      const cutPoints = halfKerf > 1e-5 ? offsetPolygon(points, halfKerf) : points;
 
       const lines = [
-        "; Generated by SnapCAM Proto v0.4.15",
+        "; Generated by SnapCAM Proto v0.4.16",
         `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
         "G21 ; Millimeter units",
         "G90 ; Absolute positioning",
@@ -1103,6 +1123,7 @@
             rDir: st.r_dir === "in" ? "in" : "out",
             cAfter: Number(st.c_after) || 0
           }));
+          state.actionLog = state.steps.map(() => ({ type: "step" }));
           syncFromSteps();
         }
 
