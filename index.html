@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.5.1</title>
+<title>SnapCAM Proto v0.6.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -44,6 +44,9 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 .notes{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;font-size:.9rem}
 .status{font-size:.88rem;margin-top:8px;color:var(--ok)}
 .warn{color:var(--warn)}
+.part-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.part-tabs button{width:auto;padding:8px 12px;background:#334155}
+.part-tabs button.active{background:#16a34a;outline:2px solid #bbf7d0}
 .row-actions{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
 .row-actions button{flex:1;min-width:120px}
 </style>
@@ -51,8 +54,8 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.5.1</h1>
-    <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・円弧はG2/G3出力</div>
+    <h1>SnapCAM Proto v0.6.0</h1>
+    <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
   <div class="card">
@@ -86,6 +89,27 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     <div id="warnBox" class="status warn"></div>
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>作図する部品（複数登録・複製できます。下の寸法入力・穴の設定は「選択中の部品」に反映されます）</label>
+      <div id="partTabs" class="part-tabs"></div>
+      <div class="grid-3">
+        <div><label for="partName">部品名</label><input id="partName" type="text" placeholder="例: ブラケット" /></div>
+        <div><label for="partOx">板上の配置 X (mm)</label><input id="partOx" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+        <div><label for="partOy">板上の配置 Y (mm)</label><input id="partOy" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+      </div>
+      <div class="row-actions">
+        <button id="addPartBtn" type="button">＋ 新規部品（白紙）</button>
+        <button id="delPartBtn" type="button" class="secondary">この部品を削除</button>
+      </div>
+      <div class="grid-3" style="margin-top:12px">
+        <div><label for="dupCount">複製する数</label><input id="dupCount" type="number" step="1" min="1" inputmode="numeric" value="1" /></div>
+        <div><label for="dupDx">X間隔 (mm)</label><input id="dupDx" type="number" step="0.1" inputmode="decimal" placeholder="空欄=部品幅+10" /></div>
+        <div><label for="dupDy">Y間隔 (mm)</label><input id="dupDy" type="number" step="0.1" inputmode="decimal" placeholder="空欄=0" /></div>
+      </div>
+      <div class="row-actions"><button id="dupPartBtn" type="button" class="ok-btn">⧉ 選択中の部品を複製して並べる</button></div>
+      <div id="partMsg" class="status" style="min-height:1.4em"></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
       <label>寸法（辺 mm / R半径 mm / C面取り mm）を入力 → 該当ボタンを押すと即反映</label>
       <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm) を入力してください" />
       <div class="dpad">
@@ -107,12 +131,18 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
           <div><label for="diagDy">ΔY 縦移動 (mm)</label><input id="diagDy" type="number" step="0.1" inputmode="decimal" placeholder="例: 20 または -15" /></div>
         </div>
         <div class="row-actions"><button id="addDiagBtn" type="button">＋ 斜め線を即反映</button></div>
+        <div style="font-size:.84rem;color:#7dd3fc;margin:14px 0 6px">∠ 角度＋長さで指定（右=0°、上=90°、左=180°、下=-90°。反時計回りが＋）</div>
+        <div class="diag-grid">
+          <div><label for="angDeg">角度 ∠ (°)</label><input id="angDeg" type="number" step="0.1" inputmode="decimal" placeholder="例: 30 または -45" /></div>
+          <div><label for="angLen">長さ (mm)</label><input id="angLen" type="number" step="0.1" inputmode="decimal" placeholder="例: 50" /></div>
+        </div>
+        <div class="row-actions"><button id="addAngBtn" type="button">＋ 角度指定の斜め線を即反映</button></div>
       </div>
       <div id="inputHint" style="font-size:.82rem;color:var(--muted);margin-top:8px"></div>
       <div id="stepHistory" class="step-list"></div>
       <div class="row-actions">
         <button id="undoStepBtn" type="button" class="secondary">1つ戻す（R/C解除→辺削除）</button>
-        <button id="clearStepBtn" type="button" class="secondary">クリア</button>
+        <button id="clearStepBtn" type="button" class="secondary">この部品の作図をクリア</button>
       </div>
     </div>
 
@@ -173,7 +203,13 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 
 <script>
 (function () {
-  const state = { imageBase64: null, imageMime: "image/jpeg", diagOpen: false, pendingMod: null, steps: [], actionLog: [], holes: [] };
+  function newPart(name) { return { name, ox: 0, oy: 0, steps: [], holes: [], actionLog: [] }; }
+  const state = { imageBase64: null, imageMime: "image/jpeg", diagOpen: false, pendingMod: null, parts: [newPart("部品1")], cur: 0 };
+  // steps / holes / actionLog は常に「選択中の部品」を指す
+  ["steps", "holes", "actionLog"].forEach((k) => Object.defineProperty(state, k, {
+    get() { return state.parts[state.cur][k]; },
+    set(v) { state.parts[state.cur][k] = v; }
+  }));
   const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左", DIAG: "⟋ 斜め" };
   const $ = (id) => document.getElementById(id);
   const EPS = 1e-6;
@@ -322,6 +358,25 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
   $("addDiagBtn").addEventListener("click", commitDiagInput);
   ["diagDx", "diagDy"].forEach((id) => $(id).addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); commitDiagInput(); }
+  }));
+
+  function commitAngInput() {
+    const deg = parseNumInput($("angDeg")), len = parseNumInput($("angLen"));
+    if (!Number.isFinite(deg) || !Number.isFinite(len) || len <= 0) {
+      $("statusMsg").innerHTML = '<span class="warn">⚠️ 角度 ∠ と 0より大きい長さ を入力してください。</span>';
+      return;
+    }
+    const rad = (deg * Math.PI) / 180, q = (v) => Math.round(v * 1e6) / 1e6;
+    const dx = q(len * Math.cos(rad)), dy = q(len * Math.sin(rad));
+    state.steps.push({ kind: "diag", dx, dy, ang: deg, alen: len, rAfter: 0, rDir: "out", cAfter: 0 });
+    state.actionLog.push({ type: "step" });
+    $("angDeg").value = ""; $("angLen").value = "";
+    syncFromSteps();
+    $("statusMsg").textContent = `✅ 斜め ∠${deg}° 長さ${len}mm（ΔX:${formatSigned(dx)}, ΔY:${formatSigned(dy)}）を作図しました。`;
+  }
+  $("addAngBtn").addEventListener("click", commitAngInput);
+  ["angDeg", "angLen"].forEach((id) => $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commitAngInput(); }
   }));
 
   /* ---------- 形状ジオメトリ（線分 L / 円弧 A のリスト） ---------- */
@@ -633,7 +688,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     $("stepHistory").innerHTML = state.steps.length === 0
       ? '<span style="color: var(--muted);">原点 (0,0) からスタートします。寸法を入力して ↑ → ↓ ← ボタンを押してください。</span>'
       : state.steps.map((s, idx) => {
-          const body = s.kind === "diag" ? `⟋ 斜め (ΔX:${formatSigned(s.dx)}, ΔY:${formatSigned(s.dy)})` : `${dirLabel[s.dir] || "↑ 上"} ${s.len}`;
+          const body = s.kind === "diag" ? (s.ang !== undefined ? `⟋ ∠${s.ang}° 長さ${s.alen}` : `⟋ 斜め (ΔX:${formatSigned(s.dx)}, ΔY:${formatSigned(s.dy)})`) : `${dirLabel[s.dir] || "↑ 上"} ${s.len}`;
           let mod = "";
           if (s.rAfter > 0) mod = `<span class="corner-badge">R${s.rAfter}:${s.rDir === "in" ? "逆R" : "正R"}</span>`;
           else if (s.cAfter > 0) mod = `<span class="chamfer-badge">C${s.cAfter}</span>`;
@@ -658,6 +713,27 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     $("statusMsg").textContent = "✅ ステップをクリアしました。";
   });
 
+  const shiftSegs = (segs, dx, dy) => (dx || dy) ? segs.map((g) => ({ ...g, x1: g.x1 + dx, y1: g.y1 + dy, x2: g.x2 + dx, y2: g.y2 + dy, ...(g.t === "A" ? { cx: g.cx + dx, cy: g.cy + dy } : {}) })) : segs;
+
+  // 全部品の切断経路をまとめて作る（部品ごとに 穴 → 外形 の順）
+  function buildJob(warn) {
+    const kerf = Math.max(0, parseNumInput($("kerfWidth")) || 0), half = kerf / 2;
+    const multi = state.parts.length > 1;
+    const parts = state.parts.map((pt, pi) => {
+      const w = [];
+      const closed = buildContour(pt.steps, w, true).segs;
+      const outline = closed.length ? offsetContour(closed, outerDist(closed, half), w) : [];
+      w.forEach((m) => warn.push(multi ? `[${pt.name}] ${m}` : m));
+      const ox = pt.ox || 0, oy = pt.oy || 0;
+      const design = shiftSegs(pi === state.cur ? buildContour(pt.steps, [], false).segs : closed, ox, oy);
+      const contours = pt.holes.map((h, i) => ({ label: `穴 #${i + 1} (${holeDesc(h)})`, segs: shiftSegs(holeSegs(h, half), ox, oy) }));
+      const outS = shiftSegs(outline, ox, oy);
+      if (outS.length) contours.push({ label: "外形", segs: outS, outer: true });
+      return { pt, pi, design, outline: outS, contours };
+    });
+    return { kerf, half, hasKerf: half > 1e-5, parts };
+  }
+
   function drawPreview() {
     const canvas = $("pathCanvas");
     if (!canvas) return;
@@ -669,14 +745,14 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
     for (let y = 0; y <= canvas.height; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
 
     const warn = [];
-    const kerf = Math.max(0, parseNumInput($("kerfWidth")) || 0), half = kerf / 2, hasKerf = half > 1e-5;
-    const design = buildContour(state.steps, [], false).segs;
-    const closedSegs = buildContour(state.steps, warn, true).segs;
-    const outline = hasKerf && closedSegs.length ? offsetContour(closedSegs, outerDist(closedSegs, half), warn) : [];
-    const holeCuts = state.holes.map((h) => holeSegs(h, half));
+    const job = buildJob(warn);
     $("warnBox").innerHTML = [...new Set(warn)].map((w) => `⚠️ ${w}`).join("<br>");
 
-    const all = [...sampleSegs(design), ...sampleSegs(outline), ...holeCuts.flatMap((s) => sampleSegs(s)), { x: 0, y: 0 }];
+    const all = [{ x: 0, y: 0 }];
+    job.parts.forEach((p) => {
+      all.push({ x: p.pt.ox || 0, y: p.pt.oy || 0 }, ...sampleSegs(p.design));
+      p.contours.forEach((c) => all.push(...sampleSegs(c.segs)));
+    });
     const xs = all.map((p) => p.x), ys = all.map((p) => p.y);
     const maxX = Math.max(40, ...xs), maxY = Math.max(40, ...ys), minX = Math.min(-10, ...xs), minY = Math.min(-10, ...ys);
     const pad = 40;
@@ -697,27 +773,35 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
       });
       ctx.stroke();
     };
-
-    strokeSegs(design, hasKerf ? "#38bdf8" : "#22c55e", 3);
-    if (design.length) {
-      const e = toScreen(design[design.length - 1].x2, design[design.length - 1].y2);
-      ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(e.sx, e.sy, 4.5, 0, Math.PI * 2); ctx.fill();
-    }
-    strokeSegs(outline, "#22c55e", 2.5);
-
     const rapid = (from, to) => {
       ctx.strokeStyle = "#ef4444"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.moveTo(from.sx, from.sy); ctx.lineTo(to.sx, to.sy); ctx.stroke(); ctx.setLineDash([]);
     };
+
     const origin = toScreen(0, 0);
     let cur = origin;
-    holeCuts.forEach((segs) => {
-      if (!segs.length) return;
-      const st = toScreen(segs[0].x1, segs[0].y1);
-      rapid(cur, st); strokeSegs(segs, "#22c55e", 2); cur = st;
+    job.parts.forEach((p) => {
+      const active = p.pi === state.cur;
+      ctx.globalAlpha = active ? 1 : 0.55;
+      strokeSegs(p.design, job.hasKerf ? "#38bdf8" : "#22c55e", 3);
+      if (active && p.design.length) {
+        const e = toScreen(p.design[p.design.length - 1].x2, p.design[p.design.length - 1].y2);
+        ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(e.sx, e.sy, 4.5, 0, Math.PI * 2); ctx.fill();
+      }
+      if (job.hasKerf) strokeSegs(p.outline, "#22c55e", 2.5);
+      p.contours.forEach((c) => {
+        const st = toScreen(c.segs[0].x1, c.segs[0].y1);
+        rapid(cur, st);
+        if (!c.outer) strokeSegs(c.segs, "#22c55e", 2);
+        cur = st;
+      });
+      if (job.parts.length > 1) {
+        const o = toScreen(p.pt.ox || 0, p.pt.oy || 0);
+        ctx.fillStyle = active ? "#bbf7d0" : "#94a3b8"; ctx.font = "11px sans-serif";
+        ctx.fillText(`${p.pi + 1}.${p.pt.name}`, o.sx + 4, o.sy - 6);
+      }
+      ctx.globalAlpha = 1;
     });
-    const outerStart = (outline.length ? outline : closedSegs)[0];
-    if (outerStart && holeCuts.length) rapid(cur, toScreen(outerStart.x1, outerStart.y1));
 
     ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
@@ -738,28 +822,92 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 
   function generateGCode() {
     const warn = [];
-    const kerf = Math.max(0, parseNumInput($("kerfWidth")) || 0), half = kerf / 2;
     const feed = Math.max(100, parseNumInput($("feedRate")) || 1800);
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
-    const closedSegs = buildContour(state.steps, warn, true).segs;
-    const outline = closedSegs.length ? offsetContour(closedSegs, outerDist(closedSegs, half), warn) : [];
-
+    const job = buildJob(warn);
     const lines = [
-      "; Generated by SnapCAM Proto v0.5.1",
-      `; Kerf: ${kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
+      "; Generated by SnapCAM Proto v0.6.0",
+      `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       "G21 ; Millimeter units", "G90 ; Absolute positioning", "G17 G94",
       "M5  ; Torch OFF", "G0 X0.000 Y0.000"
     ];
-    state.holes.forEach((h, idx) => {
-      lines.push("", `; --- Hole #${idx + 1} (${holeDesc(h)}) ---`);
-      emitContour(lines, holeSegs(h, half), pierce, feed);
+    job.parts.forEach((p) => {
+      if (!p.contours.length) return;
+      const nm = String(p.pt.name).replace(/[\r\n;()]/g, " ");
+      lines.push("", `; ===== Part ${p.pi + 1}: ${nm} (offset X${roundNum(p.pt.ox || 0)} Y${roundNum(p.pt.oy || 0)}) =====`);
+      p.contours.forEach((c) => { lines.push("", `; --- ${c.label} ---`); emitContour(lines, c.segs, pierce, feed); });
     });
-    if (outline.length) { lines.push("", "; --- Outer Profile ---"); emitContour(lines, outline, pierce, feed); }
     lines.push("", "; --- End of Job ---", "G0 X0.000 Y0.000", "M2 ; Program End");
     $("gcodeOutput").value = lines.join("\n");
     drawPreview();
   }
+
+  /* ---------- 部品の管理（複数同居・複製） ---------- */
+  function renderPartUI(skipFields) {
+    const box = $("partTabs");
+    box.innerHTML = "";
+    state.parts.forEach((p, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = `${i + 1}. ${p.name}`; b.className = i === state.cur ? "active" : "";
+      b.addEventListener("click", () => selectPart(i));
+      box.appendChild(b);
+    });
+    if (skipFields) return;
+    const p = state.parts[state.cur];
+    $("partName").value = p.name; $("partOx").value = p.ox; $("partOy").value = p.oy;
+  }
+  function selectPart(i) {
+    state.cur = i; state.pendingMod = null;
+    updateHint(); renderPartUI(); renderHolesUI(); syncFromSteps();
+    $("partMsg").textContent = `✅ 部品 ${i + 1}「${state.parts[i].name}」を編集中です。`;
+  }
+  function partWidth(p) {
+    const pts = sampleSegs(buildContour(p.steps, [], true).segs);
+    p.holes.forEach((h) => pts.push(...sampleSegs(holeSegs(h, 0))));
+    if (!pts.length) return 50;
+    const xs = pts.map((q) => q.x);
+    return Math.max(...xs) - Math.min(...xs);
+  }
+  $("partName").addEventListener("input", () => {
+    state.parts[state.cur].name = $("partName").value.trim() || `部品${state.cur + 1}`;
+    renderPartUI(true); drawPreview();
+  });
+  ["partOx", "partOy"].forEach((id) => $(id).addEventListener("input", () => {
+    const p = state.parts[state.cur];
+    p.ox = parseNumInput($("partOx")) || 0; p.oy = parseNumInput($("partOy")) || 0;
+    drawPreview();
+  }));
+  $("addPartBtn").addEventListener("click", () => {
+    state.parts.push(newPart(`部品${state.parts.length + 1}`));
+    selectPart(state.parts.length - 1);
+    $("partMsg").textContent = `✅ 新しい部品 ${state.parts.length} を追加しました。寸法を入力して作図してください。`;
+  });
+  $("delPartBtn").addEventListener("click", () => {
+    const name = state.parts[state.cur].name;
+    if (!confirm(`部品「${name}」を削除します。よろしいですか？`)) return;
+    if (state.parts.length === 1) state.parts[0] = newPart("部品1");
+    else { state.parts.splice(state.cur, 1); state.cur = Math.min(state.cur, state.parts.length - 1); }
+    selectPart(state.cur);
+    $("partMsg").textContent = `✅ 部品「${name}」を削除しました。`;
+  });
+  $("dupPartBtn").addEventListener("click", () => {
+    const src = state.parts[state.cur];
+    if (!src.steps.length && !src.holes.length) { $("partMsg").innerHTML = '<span class="warn">⚠️ 複製元の部品が空です。先に作図してください。</span>'; return; }
+    const n = Math.max(1, Math.min(50, Math.floor(parseNumInput($("dupCount")) || 1)));
+    let dx = parseNumInput($("dupDx")), dy = parseNumInput($("dupDy"));
+    if (!Number.isFinite(dx) && !Number.isFinite(dy)) { dx = partWidth(src) + 10; dy = 0; }
+    else { dx = Number.isFinite(dx) ? dx : 0; dy = Number.isFinite(dy) ? dy : 0; }
+    for (let i = 1; i <= n; i++) {
+      const c = JSON.parse(JSON.stringify(src));
+      c.name = `${src.name}-複製${i}`;
+      c.ox = roundNum(src.ox + dx * i); c.oy = roundNum(src.oy + dy * i);
+      c.actionLog = c.steps.map(() => ({ type: "step" }));
+      state.parts.push(c);
+    }
+    renderPartUI(); drawPreview();
+    $("partMsg").textContent = `✅ 「${src.name}」を ${n} 個複製しました（間隔 X:${roundNum(dx)} / Y:${roundNum(dy)}）。部品は全${state.parts.length}個です。`;
+  });
 
   $("finishInputBtn").addEventListener("click", () => {
     generateGCode();
@@ -835,6 +983,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 
   updateHint();
   updateHoleFields();
+  renderPartUI();
   renderHolesUI();
   syncFromSteps();
 })();
