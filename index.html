@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.26</title>
+  <title>SnapCAM Proto v0.4.24 (Base)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -72,12 +72,6 @@
     button.ok-btn:hover:not(:disabled) { background: #15803d; }
     button.dir-btn { background: #1d4ed8; padding: 14px 6px; font-size: 0.98rem; }
     button.dir-btn:active { background: #16a34a; transform: scale(0.98); }
-    button.r-cw-btn { background: #b45309; padding: 11px 8px; font-size: 0.92rem; }
-    button.r-cw-btn:hover:not(:disabled), button.r-cw-btn.active { background: #ea580c; outline: 2px solid #fed7aa; }
-    button.r-ccw-btn { background: #92400e; padding: 11px 8px; font-size: 0.92rem; }
-    button.r-ccw-btn:hover:not(:disabled), button.r-ccw-btn.active { background: #d97706; outline: 2px solid #fde68a; }
-    button.c-btn { background: #0e7490; padding: 11px 8px; font-size: 0.92rem; }
-    button.c-btn:hover:not(:disabled), button.c-btn.active { background: #0891b2; outline: 2px solid #a5f3fc; }
     button.del-btn {
       width: auto;
       padding: 4px 10px;
@@ -91,28 +85,9 @@
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
     .dpad {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 6px;
-      margin-top: 10px;
-    }
-    .rc-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 8px;
-      margin-top: 8px;
-    }
-    .diag-box {
-      background: var(--panel-2);
-      border: 1px solid #0284c7;
-      border-radius: 8px;
-      padding: 10px;
       margin-top: 10px;
-    }
-    .diag-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      align-items: end;
     }
     .step-list, .hole-list {
       background: var(--panel-2);
@@ -143,36 +118,13 @@
       padding: 6px 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    .step-group {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+    .step-chip {
       background: #1e293b;
-      border: 1px solid #475569;
-      border-radius: 6px;
-      padding: 3px 6px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .edge-badge {
-      background: #0f172a;
       border: 1px solid #38bdf8;
       color: #e0f2fe;
-      border-radius: 4px;
-      padding: 2px 6px;
-    }
-    .corner-badge {
-      background: #451a03;
-      border: 1px solid #f59e0b;
-      color: #fde68a;
-      border-radius: 4px;
-      padding: 2px 6px;
-    }
-    .chamfer-badge {
-      background: #083344;
-      border: 1px solid #22d3ee;
-      color: #cffafe;
-      border-radius: 4px;
-      padding: 2px 6px;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .preview-wrap {
       background: var(--panel-2);
@@ -201,9 +153,9 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.26</h1>
+      <h1>SnapCAM Proto v0.4.24 (Base)</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
-        原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・時計回りR・反時計回りR・C面取りボタンで即作図反映」・複数穴(x,y)指定
+        原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向ボタンで即作図反映」・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
     </div>
 
@@ -235,7 +187,7 @@
         <img id="imgPreview" alt="図面プレビュー" style="max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border);" />
       </div>
       <div class="row-actions">
-        <button id="analyzeBtn" type="button">✨ AIで寸法・斜め・R/C・穴位置を抽出する</button>
+        <button id="analyzeBtn" type="button">✨ AIで寸法・穴位置を抽出する</button>
       </div>
       <div id="statusMsg" class="status"></div>
       <div style="margin-top: 12px;">
@@ -245,9 +197,575 @@
     </div>
 
     <div class="card" id="previewCard">
-      <h2>3. 仕上がり・ツールパス確認 ＆ 寸法→方向/時計R/反時計R/Cで即作図</h2>
+      <h2>3. 仕上がり・ツールパス確認 ＆ 寸法→方向で即作図</h2>
       <div class="preview-wrap">
         <canvas id="pathCanvas" width="520" height="420"></canvas>
       </div>
       <div class="legend">
         <span>🟦 設計寸法（入力寸法維持）</span>
+        <span>🟩 切断パス（カーフ補正済）</span>
+        <span>🟥 早送り移動（G0）</span>
+        <span>🟨 原点（最底辺左端 0,0）</span>
+      </div>
+      <div id="coordReadout" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+        頂点数: 0 / 現在位置: (0, 0)
+      </div>
+
+      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+        <label>寸法 (mm) を入力 → 方向ボタン（↑→↓←）を押すと即作図に反映</label>
+        <input id="stepValueInput" type="number" step="0.1" inputmode="decimal" placeholder="寸法 (mm) を入力してください" />
+
+        <div class="dpad">
+          <button type="button" class="dir-btn" data-dir="U">↑ 上</button>
+          <button type="button" class="dir-btn" data-dir="R">→ 右</button>
+          <button type="button" class="dir-btn" data-dir="D">↓ 下</button>
+          <button type="button" class="dir-btn" data-dir="L">← 左</button>
+        </div>
+
+        <div id="stepHistory" class="step-list"></div>
+        <div class="row-actions">
+          <button id="undoStepBtn" type="button" class="secondary">1つ戻す</button>
+          <button id="clearStepBtn" type="button" class="secondary">クリア</button>
+        </div>
+      </div>
+
+      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+        <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm — 複数追加＆個別取消可）</label>
+        <div class="grid-3">
+          <div>
+            <label for="holeX">穴 x (mm)</label>
+            <input id="holeX" type="number" step="0.1" inputmode="decimal" placeholder="例: 30" />
+          </div>
+          <div>
+            <label for="holeY">穴 y (mm)</label>
+            <input id="holeY" type="number" step="0.1" inputmode="decimal" placeholder="例: 60" />
+          </div>
+          <div>
+            <label for="holeD">穴径 Φ (mm)</label>
+            <input id="holeD" type="number" step="0.1" inputmode="decimal" placeholder="例: 7" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <button id="addHoleBtn" type="button">＋ 穴を追加</button>
+          <button id="undoHoleBtn" type="button" class="secondary">直前の穴を取消</button>
+          <button id="clearHoleBtn" type="button" class="secondary">全穴を取消</button>
+        </div>
+        <div id="holeList" class="hole-list"></div>
+      </div>
+
+      <div class="row-actions" style="margin-top: 14px;">
+        <button id="finishInputBtn" type="button" class="ok-btn">✅ 入力完了 → Gコードを生成する</button>
+      </div>
+
+      <details style="margin-top: 12px;">
+        <summary style="cursor: pointer; color: var(--muted); font-size: 0.88rem;">頂点座標・穴JSONの詳細を確認/直接編集</summary>
+        <div style="margin-top: 8px;">
+          <label for="pointsText">頂点座標（X,Y mm）</label>
+          <textarea id="pointsText"></textarea>
+          <label for="holesText" style="margin-top: 8px;">穴リスト（JSON配列）</label>
+          <textarea id="holesText" style="min-height: 68px;">[]</textarea>
+        </div>
+      </details>
+    </div>
+
+    <div class="card" id="gcodeCard">
+      <h2>4. 加工条件 ＆ Gコード出力</h2>
+      <div class="grid-3">
+        <div>
+          <label for="kerfWidth">カーフ幅 (mm)</label>
+          <input id="kerfWidth" type="number" step="0.05" value="0" />
+        </div>
+        <div>
+          <label for="feedRate">送り速度 F (mm/min)</label>
+          <input id="feedRate" type="number" step="50" value="1800" />
+        </div>
+        <div>
+          <label for="pierceDelay">ピアス待機 P (sec)</label>
+          <input id="pierceDelay" type="number" step="0.05" value="0.5" />
+        </div>
+      </div>
+      <div class="row-actions">
+        <button id="genGcodeBtn" type="button">⚙️ Gコードを生成する</button>
+        <button id="copyGcodeBtn" class="secondary" type="button">コピー</button>
+      </div>
+      <div style="margin-top: 12px;">
+        <label for="gcodeOutput">生成Gコード</label>
+        <textarea id="gcodeOutput" readonly placeholder="ここにGコードが出力されます"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const state = {
+        imageBase64: null,
+        imageMime: "image/jpeg",
+        steps: [],
+        holes: []
+      };
+
+      const dirLabel = { U: "↑ 上", R: "→ 右", D: "↓ 下", L: "← 左" };
+      const $ = (id) => document.getElementById(id);
+
+      function getNum(el) {
+        if (!el) return NaN;
+        const n = parseFloat(String(el.value || "").trim());
+        return Number.isFinite(n) ? n : NaN;
+      }
+
+      try {
+        $("apiKey").value = localStorage.getItem("snapcam_api_key") || "";
+        const savedModel = localStorage.getItem("snapcam_model");
+        if (savedModel) $("modelSelect").value = savedModel;
+      } catch (_) {}
+
+      $("saveKeyBtn").addEventListener("click", () => {
+        try {
+          localStorage.setItem("snapcam_api_key", $("apiKey").value.trim());
+          localStorage.setItem("snapcam_model", $("modelSelect").value);
+          $("statusMsg").textContent = "✅ API設定を保存しました。";
+        } catch (_) {
+          $("statusMsg").textContent = "⚠️ 保存できませんでした。";
+        }
+      });
+
+      $("imageInput").addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        state.imageMime = file.type || "image/jpeg";
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result);
+          $("imgPreview").src = result;
+          $("imgPreviewBox").style.display = "block";
+          state.imageBase64 = result.split(",")[1];
+        };
+        reader.readAsDataURL(file);
+      });
+
+      function buildPointsFromSteps(steps) {
+        if (!steps || steps.length === 0) return [];
+        const pts = [{ x: 0, y: 0 }];
+        let cx = 0;
+        let cy = 0;
+        for (const s of steps) {
+          const len = Number(s.len) || 0;
+          if (s.dir === "U") cy += len;
+          else if (s.dir === "D") cy -= len;
+          else if (s.dir === "R") cx += len;
+          else if (s.dir === "L") cx -= len;
+          pts.push({ x: cx, y: cy });
+        }
+        return pts;
+      }
+
+      function syncFromSteps() {
+        const pts = buildPointsFromSteps(state.steps);
+        $("pointsText").value = pts.map((p) => `${p.x},${p.y}`).join("\n");
+
+        const lastP = pts.length > 0 ? pts[pts.length - 1] : { x: 0, y: 0 };
+        $("coordReadout").textContent = `頂点数: ${pts.length} / 現在位置: (${lastP.x}, ${lastP.y})`;
+
+        $("stepHistory").innerHTML = state.steps.length === 0
+          ? '<span style="color: var(--muted);">原点 (0,0) からスタートします。寸法を入力して ↑ → ↓ ← ボタンを押してください。</span>'
+          : state.steps.map((s, idx) => `<span class="step-chip">#${idx + 1} ${dirLabel[s.dir]} ${s.len}</span>`).join("");
+
+        drawPreview(pts);
+      }
+
+      document.querySelectorAll(".dir-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const dir = btn.dataset.dir;
+          const len = getNum($("stepValueInput"));
+          if (!Number.isFinite(len) || len <= 0) {
+            $("statusMsg").innerHTML = `<span class="warn">⚠️ ${dirLabel[dir]} を押す前に、0より大きい寸法 (mm) を入力してください。</span>`;
+            $("stepValueInput").focus();
+            return;
+          }
+          state.steps.push({ dir, len });
+          $("stepValueInput").value = "";
+          syncFromSteps();
+          $("statusMsg").textContent = `✅ ${dirLabel[dir]} ${len}mm を作図しました（${state.steps.length}本目）。`;
+        });
+      });
+
+      $("undoStepBtn").addEventListener("click", () => {
+        if (state.steps.length === 0) return;
+        state.steps.pop();
+        syncFromSteps();
+        $("statusMsg").textContent = "↩️ 1つ戻しました。";
+      });
+
+      $("clearStepBtn").addEventListener("click", () => {
+        state.steps = [];
+        syncFromSteps();
+        $("gcodeOutput").value = "";
+        $("statusMsg").textContent = "✅ クリアしました。";
+      });
+
+      function parsePointsText(text) {
+        return String(text || "")
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const parts = line.split(/[,\s]+/).map(Number);
+            return { x: Number.isFinite(parts[0]) ? parts[0] : 0, y: Number.isFinite(parts[1]) ? parts[1] : 0 };
+          });
+      }
+
+      function parseHolesText(text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (!Array.isArray(parsed)) return [];
+          return parsed
+            .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
+            .map((h) => ({ type: "circle", cx: Number(h.cx), cy: Number(h.cy), d: Number(h.d) }));
+        } catch {
+          return [];
+        }
+      }
+
+      function renderHolesUI() {
+        $("holesText").value = JSON.stringify(state.holes, null, 2);
+        const listEl = $("holeList");
+        if (state.holes.length === 0) {
+          listEl.innerHTML = '<span style="color: var(--muted);">登録された穴はありません。</span>';
+          return;
+        }
+        listEl.innerHTML = "";
+        state.holes.forEach((h, idx) => {
+          const row = document.createElement("div");
+          row.className = "hole-item";
+          const text = document.createElement("span");
+          text.textContent = `穴 #${idx + 1} : x=${h.cx}, y=${h.cy}, Φ${h.d}`;
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "del-btn";
+          delBtn.textContent = "× 取消";
+          delBtn.addEventListener("click", () => {
+            state.holes.splice(idx, 1);
+            renderHolesUI();
+            drawPreview();
+          });
+          row.appendChild(text);
+          row.appendChild(delBtn);
+          listEl.appendChild(row);
+        });
+      }
+
+      $("addHoleBtn").addEventListener("click", () => {
+        const cx = getNum($("holeX"));
+        const cy = getNum($("holeY"));
+        const d = getNum($("holeD"));
+        if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(d) || d <= 0) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ 穴の x, y, 直径 Φ を正しく入力してください。</span>';
+          return;
+        }
+        state.holes.push({ type: "circle", cx, cy, d });
+        renderHolesUI();
+        drawPreview();
+        $("statusMsg").textContent = `✅ 穴 #${state.holes.length}（x:${cx}, y:${cy}, Φ${d}）を追加しました。`;
+      });
+
+      $("undoHoleBtn").addEventListener("click", () => {
+        if (state.holes.length === 0) return;
+        state.holes.pop();
+        renderHolesUI();
+        drawPreview();
+      });
+
+      $("clearHoleBtn").addEventListener("click", () => {
+        state.holes = [];
+        renderHolesUI();
+        drawPreview();
+      });
+
+      function signedArea(pts) {
+        let area = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          area += (a.x * b.y - b.x * a.y);
+        }
+        return area / 2;
+      }
+
+      function offsetPolygon(points, offset) {
+        if (points.length < 3 || Math.abs(offset) < 1e-6) return points.slice();
+        const ccw = signedArea(points) >= 0;
+        const sign = ccw ? 1 : -1;
+        const n = points.length;
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const prev = points[(i - 1 + n) % n];
+          const curr = points[i];
+          const next = points[(i + 1) % n];
+          const e1x = curr.x - prev.x, e1y = curr.y - prev.y;
+          const e2x = next.x - curr.x, e2y = next.y - curr.y;
+          const l1 = Math.hypot(e1x, e1y) || 1;
+          const l2 = Math.hypot(e2x, e2y) || 1;
+          const n1x = sign * (e1y / l1), n1y = sign * (-e1x / l1);
+          const n2x = sign * (e2y / l2), n2y = sign * (-e2x / l2);
+          const bx = n1x + n2x, by = n1y + n2y;
+          const bLen = Math.hypot(bx, by);
+          if (bLen < 1e-6) {
+            out.push({ x: curr.x + n1x * offset, y: curr.y + n1y * offset });
+            continue;
+          }
+          const cosHalf = Math.max(0.4, (bx / bLen) * n1x + (by / bLen) * n1y);
+          const miter = Math.min(offset / cosHalf, Math.abs(offset) * 2.2);
+          out.push({ x: curr.x + (bx / bLen) * miter, y: curr.y + (by / bLen) * miter });
+        }
+        return out;
+      }
+
+      function drawPreview(explicitPoints) {
+        const canvas = $("pathCanvas");
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= canvas.width; x += 20) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+        for (let y = 0; y <= canvas.height; y += 20) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        const points = Array.isArray(explicitPoints) ? explicitPoints : buildPointsFromSteps(state.steps);
+        const holes = state.holes;
+        const kerf = Math.max(0, getNum($("kerfWidth")) || 0);
+        const halfKerf = kerf / 2;
+        const hasKerf = halfKerf > 1e-5;
+        const cutPoints = hasKerf && points.length >= 3 ? offsetPolygon(points, halfKerf) : points;
+
+        const allX = [...points.map((p) => p.x), ...cutPoints.map((p) => p.x), ...holes.map((h) => h.cx), 0];
+        const allY = [...points.map((p) => p.y), ...cutPoints.map((p) => p.y), ...holes.map((h) => h.cy), 0];
+        const maxX = Math.max(40, ...allX);
+        const maxY = Math.max(40, ...allY);
+        const minX = Math.min(-10, ...allX);
+        const minY = Math.min(-10, ...allY);
+
+        const pad = 40;
+        const scale = Math.min(
+          (canvas.width - pad * 2) / Math.max(10, maxX - minX),
+          (canvas.height - pad * 2) / Math.max(10, maxY - minY)
+        );
+
+        const toScreen = (x, y) => ({
+          sx: pad + (x - minX) * scale,
+          sy: canvas.height - pad - (y - minY) * scale
+        });
+
+        if (points.length >= 2) {
+          ctx.strokeStyle = hasKerf ? "#38bdf8" : "#22c55e";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          points.forEach((p, idx) => {
+            const { sx, sy } = toScreen(p.x, p.y);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+
+        if (hasKerf && cutPoints.length >= 2) {
+          ctx.strokeStyle = "#22c55e";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          cutPoints.forEach((p, idx) => {
+            const { sx, sy } = toScreen(p.x, p.y);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+
+        let cur = toScreen(0, 0);
+        const origin = toScreen(0, 0);
+
+        holes.forEach((h) => {
+          const innerR = Math.max(0.5, h.d / 2 - halfKerf);
+          const startPt = toScreen(h.cx + innerR, h.cy);
+          const centerPt = toScreen(h.cx, h.cy);
+
+          ctx.strokeStyle = "#ef4444";
+          ctx.setLineDash([5, 4]);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cur.sx, cur.sy);
+          ctx.lineTo(startPt.sx, startPt.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.strokeStyle = "#22c55e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(centerPt.sx, centerPt.sy, innerR * scale, 0, Math.PI * 2);
+          ctx.stroke();
+
+          cur = startPt;
+        });
+
+        if (cutPoints.length > 0 && holes.length > 0) {
+          const firstOuter = toScreen(cutPoints[0].x, cutPoints[0].y);
+          ctx.strokeStyle = "#ef4444";
+          ctx.setLineDash([5, 4]);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cur.sx, cur.sy);
+          ctx.lineTo(firstOuter.sx, firstOuter.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function generateGCode() {
+        const points = buildPointsFromSteps(state.steps);
+        const holes = state.holes;
+        const kerf = Math.max(0, getNum($("kerfWidth")) || 0);
+        const halfKerf = kerf / 2;
+        const feed = Math.max(100, getNum($("feedRate")) || 1800);
+        const pierce = Math.max(0, getNum($("pierceDelay")) || 0.5);
+        const cutPoints = halfKerf > 1e-5 && points.length >= 3 ? offsetPolygon(points, halfKerf) : points;
+
+        const lines = [
+          "; Generated by SnapCAM Proto v0.4.24",
+          `; Kerf: ${kerf.toFixed(1)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s`,
+          "G21 ; Millimeter units",
+          "G90 ; Absolute positioning",
+          "M5  ; Torch OFF",
+          "G0 X0.000 Y0.000"
+        ];
+
+        holes.forEach((h, idx) => {
+          const innerR = Math.max(0.5, h.d / 2 - halfKerf);
+          const sx = h.cx + innerR;
+          const sy = h.cy;
+          lines.push("");
+          lines.push(`; --- Hole #${idx + 1} (circle) ---`);
+          lines.push(`G0 X${sx.toFixed(3)} Y${sy.toFixed(3)}`);
+          lines.push("M3 S1000 ; Torch ON");
+          lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
+          lines.push(`G2 X${sx.toFixed(3)} Y${sy.toFixed(3)} I${(-innerR).toFixed(3)} J0.000 F${feed.toFixed(0)}`);
+          lines.push("M5 ; Torch OFF");
+        });
+
+        if (cutPoints.length >= 2) {
+          lines.push("");
+          lines.push("; --- Outer Profile (polyline) ---");
+          lines.push(`G0 X${cutPoints[0].x.toFixed(3)} Y${cutPoints[0].y.toFixed(3)}`);
+          lines.push("M3 S1000 ; Torch ON");
+          lines.push(`G4 P${pierce.toFixed(2)} ; Pierce delay`);
+          for (let i = 1; i < cutPoints.length; i++) {
+            lines.push(`G1 X${cutPoints[i].x.toFixed(3)} Y${cutPoints[i].y.toFixed(3)} F${feed.toFixed(0)}`);
+          }
+          lines.push("M5 ; Torch OFF");
+        }
+
+        lines.push("");
+        lines.push("; --- End of Job ---");
+        lines.push("G0 X0.000 Y0.000");
+        lines.push("M2 ; Program End");
+
+        $("gcodeOutput").value = lines.join("\n");
+        drawPreview(points);
+      }
+
+      $("finishInputBtn").addEventListener("click", () => {
+        generateGCode();
+        $("gcodeCard").scrollIntoView({ behavior: "smooth" });
+        $("statusMsg").textContent = "✅ 入力完了：Gコードを生成しました。";
+      });
+
+      $("analyzeBtn").addEventListener("click", async () => {
+        const apiKey = $("apiKey").value.trim() || "";
+        if (!apiKey) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ 先にGemini API Keyを入力・保存してください。</span>';
+          return;
+        }
+        if (!state.imageBase64) {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ 図面画像を選択または撮影してください。</span>';
+          return;
+        }
+        const model = $("modelSelect").value;
+        $("statusMsg").textContent = `⏳ 解析中 (${model})...`;
+
+        const prompt = `板金・CNC切断向けの図面解析AIです。原点(0,0)は最底辺の左側頂点とし、時計回りの直交ステップ(dir:"U"|"R"|"D"|"L", len:number)と穴(cx,cy,d)をJSONのみで返してください。
+{"reading_notes":"string","steps":[{"dir":"U"|"R"|"D"|"L","len":number}],"holes":[{"type":"circle","cx":number,"cy":number,"d":number}]}`;
+
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{
+                  parts: [
+                    { text: prompt },
+                    { inline_data: { mime_type: state.imageMime, data: state.imageBase64 } }
+                  ]
+                }],
+                generationConfig: { responseMimeType: "application/json" }
+              })
+            }
+          );
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+          const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+          $("readingNotes").textContent = parsed.reading_notes || "読み取りメモなし";
+          if (Array.isArray(parsed.steps) && parsed.steps.length >= 1) {
+            state.steps = parsed.steps.map((s) => ({
+              dir: ["U", "R", "D", "L"].includes(s.dir) ? s.dir : "R",
+              len: Number(s.len) || 0
+            }));
+            syncFromSteps();
+          }
+          if (Array.isArray(parsed.holes)) {
+            state.holes = parsed.holes
+              .filter((h) => h && Number.isFinite(Number(h.cx)) && Number.isFinite(Number(h.cy)) && Number.isFinite(Number(h.d)))
+              .map((h) => ({ type: "circle", cx: Number(h.cx), cy: Number(h.cy), d: Number(h.d) }));
+            renderHolesUI();
+          }
+          drawPreview();
+          generateGCode();
+          $("statusMsg").textContent = `✅ 解析完了 (${model})！`;
+        } catch (err) {
+          $("statusMsg").innerHTML = `<span class="warn">❌ 解析エラー: ${err.message}</span>`;
+        }
+      });
+
+      $("pointsText").addEventListener("input", () => {
+        drawPreview(parsePointsText($("pointsText").value));
+      });
+
+      $("holesText").addEventListener("input", () => {
+        state.holes = parseHolesText($("holesText").value);
+        renderHolesUI();
+        drawPreview();
+      });
+
+      $("kerfWidth").addEventListener("input", () => drawPreview());
+      $("genGcodeBtn").addEventListener("click", generateGCode);
+      $("copyGcodeBtn").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText($("gcodeOutput").value);
+          $("statusMsg").textContent = "✅ Gコードをコピーしました。";
+        } catch {
+          $("statusMsg").innerHTML = '<span class="warn">⚠️ コピーに失敗しました。</span>';
+        }
+      });
+
+      renderHolesUI();
+      syncFromSteps();
+    })();
+  </script>
+</body>
+</html>
