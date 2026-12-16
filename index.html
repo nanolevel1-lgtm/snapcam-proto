@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SnapCAM Proto v0.4.17</title>
+  <title>SnapCAM Proto v0.4.18</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -64,11 +64,16 @@
       cursor: pointer;
       transition: background 0.15s ease;
     }
-    button:hover { background: var(--accent-hover); }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      filter: grayscale(0.6);
+    }
     button.secondary { background: #334155; }
-    button.secondary:hover { background: #475569; }
+    button.secondary:hover:not(:disabled) { background: #475569; }
     button.ok-btn { background: #16a34a; }
-    button.ok-btn:hover { background: #15803d; }
+    button.ok-btn:hover:not(:disabled) { background: #15803d; }
     button.dir-btn { background: #1d4ed8; padding: 12px 6px; font-size: 0.96rem; }
     button.dir-btn.active { background: #16a34a; outline: 2px solid #86efac; }
     button.r-btn { background: #b45309; }
@@ -84,7 +89,7 @@
       background: #7f1d1d;
       border: 1px solid #ef4444;
     }
-    button.del-btn:hover { background: var(--danger); }
+    button.del-btn:hover:not(:disabled) { background: var(--danger); }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
@@ -216,7 +221,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h1>SnapCAM Proto v0.4.17</h1>
+      <h1>SnapCAM Proto v0.4.18</h1>
       <div style="color: var(--muted); font-size: 0.88rem;">
         原点（最底辺の左端 0,0）から時計回りに方向・斜め(ΔX,ΔY)・R（外/内）・C面取り・複数穴(x,y)指定 → カーフ補正付きGコード生成
       </div>
@@ -299,79 +304,4 @@
 
         <div id="diagInputArea" class="diag-box" style="display: none;">
           <div style="font-size: 0.84rem; color: #7dd3fc; margin-bottom: 6px;">
-            斜め線入力（現在地からの移動量：横 ΔX [右+ / 左-]、縦 ΔY [上+ / 下-]）
-          </div>
-          <div class="diag-grid">
-            <div>
-              <label for="diagDx">ΔX 横移動 (mm)</label>
-              <input id="diagDx" type="number" step="0.1" inputmode="decimal" placeholder="例: 30 または -20" />
-            </div>
-            <div>
-              <label for="diagDy">ΔY 縦移動 (mm)</label>
-              <input id="diagDy" type="number" step="0.1" inputmode="decimal" placeholder="例: 20 または -15" />
-            </div>
-          </div>
-          <div class="row-actions">
-            <button id="addDiagBtn" type="button">＋ 斜め線を追加</button>
-          </div>
-        </div>
-
-        <div id="inputHint" style="font-size: 0.82rem; color: var(--muted); margin-top: 6px;">
-          選択中: <strong>↑ 上</strong>（数値を入れて「追加」／角Rは「R 半径」、面取りは「C 面取り」）
-        </div>
-
-        <div id="stepHistory" class="step-list"></div>
-        <div class="row-actions">
-          <button id="undoStepBtn" type="button" class="secondary">1つ戻す（R/C解除→辺削除）</button>
-          <button id="clearStepBtn" type="button" class="secondary">クリア</button>
-        </div>
-      </div>
-
-      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
-        <label>穴の設定（基準点 0,0 からの x, y 距離・直径 Φ mm — 複数追加＆個別取消可）</label>
-        <div class="grid-3">
-          <div>
-            <label for="holeX">穴 x (mm)</label>
-            <input id="holeX" type="number" step="0.1" inputmode="decimal" placeholder="例: 30" />
-          </div>
-          <div>
-            <label for="holeY">穴 y (mm)</label>
-            <input id="holeY" type="number" step="0.1" inputmode="decimal" placeholder="例: 60" />
-          </div>
-          <div>
-            <label for="holeD">穴径 Φ (mm)</label>
-            <input id="holeD" type="number" step="0.1" inputmode="decimal" placeholder="例: 7" />
-          </div>
-        </div>
-        <div class="row-actions">
-          <button id="addHoleBtn" type="button">＋ 穴を追加</button>
-          <button id="undoHoleBtn" type="button" class="secondary">直前の穴を取消</button>
-          <button id="clearHoleBtn" type="button" class="secondary">全穴を取消</button>
-        </div>
-        <div id="holeList" class="hole-list"></div>
-      </div>
-
-      <div class="row-actions" style="margin-top: 14px;">
-        <button id="finishInputBtn" type="button" class="ok-btn">✅ 入力完了 → Gコードを生成する</button>
-      </div>
-
-      <details style="margin-top: 12px;">
-        <summary style="cursor: pointer; color: var(--muted); font-size: 0.88rem;">頂点座標・穴JSONの詳細を確認/直接編集</summary>
-        <div style="margin-top: 8px;">
-          <label for="pointsText">頂点座標（X,Y mm）</label>
-          <textarea id="pointsText"></textarea>
-          <label for="holesText" style="margin-top: 8px;">穴リスト（JSON配列）</label>
-          <textarea id="holesText" style="min-height: 68px;">[]</textarea>
-        </div>
-      </details>
-    </div>
-
-    <div class="card" id="gcodeCard">
-      <h2>4. 加工条件 ＆ Gコード出力</h2>
-      <div class="grid-3">
-        <div>
-          <label for="kerfWidth">カーフ幅 (mm)</label>
-          <input id="kerfWidth" type="number" step="0.05" value="0" />
-        </div>
-        <div>
-          <label for="feedRate">送り速度 F (mm/min)</label>
+            斜め線入力（
