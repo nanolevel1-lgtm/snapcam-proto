@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.13.0</title>
+<title>SnapCAM Proto v0.14.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -57,7 +57,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.13.0</h1>
+    <h1>SnapCAM Proto v0.14.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -267,8 +267,50 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
         <div><label for="txtHeight">文字の高さ (mm)</label><input id="txtHeight" type="number" step="1" value="30" inputmode="decimal" /></div>
         <div><label for="txtFont">書体</label><select id="txtFont"><option value="gothicB">ゴシック（太字）</option><option value="gothic">ゴシック</option><option value="mincho">明朝</option><option value="mono">等幅（太字）</option></select></div>
       </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input id="txtStencil" type="checkbox" style="width:auto" /> ステンシル化（O・A・日・田などの内側＝島をブリッジで繋ぎ、文字を板の抜き穴にします。ベース板は下の「フチ取りプレート」の設定で自動作成）</label>
+      <div class="grid-3" style="margin-top:6px"><div><label for="txtBridge">ブリッジ幅 (mm)</label><input id="txtBridge" type="number" step="0.5" value="2.5" inputmode="decimal" /></div></div>
       <div class="row-actions"><button id="txtBtn" type="button" class="ok-btn">🔤 文字を部品として追加</button></div>
       <div id="txtMsg" class="status" style="min-height:1.4em"></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>▭ 四隅R＋四隅穴あけプレート（寸法を入れるだけで、ブラケット・ベースプレートが完成）</label>
+      <div class="grid-3">
+        <div><label for="plW">幅 (mm)</label><input id="plW" type="number" step="0.1" inputmode="decimal" placeholder="例: 120" /></div>
+        <div><label for="plH">高さ (mm)</label><input id="plH" type="number" step="0.1" inputmode="decimal" placeholder="例: 80" /></div>
+        <div><label for="plR">角R (mm)（0=直角）</label><input id="plR" type="number" step="0.1" inputmode="decimal" value="10" /></div>
+        <div><label for="plD">穴径 Φ (mm)（0=穴なし）</label><input id="plD" type="number" step="0.1" inputmode="decimal" value="8" /></div>
+        <div><label for="plE">穴の位置：端から穴の中心まで (mm)</label><input id="plE" type="number" step="0.1" inputmode="decimal" value="12" /></div>
+      </div>
+      <div class="row-actions"><button id="plateBtn" type="button" class="ok-btn">▭ プレートを作る</button></div>
+      <div id="plMsg" class="status" style="min-height:1.4em"></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>◎ パイプ用フランジ（丸・角）（外径・内径・ボルト穴数・PCD を入れるだけ）</label>
+      <div class="grid-3">
+        <div><label for="flShape">形状</label><select id="flShape"><option value="round">丸フランジ</option><option value="square">角フランジ（正方形）</option></select></div>
+        <div><label for="flOD">外径（角は一辺） (mm)</label><input id="flOD" type="number" step="0.1" inputmode="decimal" placeholder="例: 150" /></div>
+        <div><label for="flID">内径（中央の穴） (mm)</label><input id="flID" type="number" step="0.1" inputmode="decimal" placeholder="例: 60" /></div>
+        <div><label for="flN">ボルト穴数</label><input id="flN" type="number" step="1" min="0" inputmode="numeric" value="4" /></div>
+        <div><label for="flPCD">PCD（ボルト穴を並べる円の直径） (mm)</label><input id="flPCD" type="number" step="0.1" inputmode="decimal" placeholder="例: 110" /></div>
+        <div><label for="flBD">ボルト穴径 Φ (mm)</label><input id="flBD" type="number" step="0.1" inputmode="decimal" placeholder="例: 14" /></div>
+        <div><label for="flA0">開始角度(°)（空欄=自動）</label><input id="flA0" type="number" step="0.1" inputmode="decimal" placeholder="空欄" /></div>
+      </div>
+      <div class="row-actions"><button id="flBtn" type="button" class="ok-btn">◎ フランジを作る</button></div>
+      <div id="flMsg" class="status" style="min-height:1.4em"></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>🪧 切り文字用フチ取りプレート（背景板）（選択中の部品の周囲を囲む看板のベース板＋四隅のビス穴を作ります。ステンシル化でも同じ設定を使います）</label>
+      <div class="grid-3">
+        <div><label for="bpMargin">余白 (mm)（文字からプレート端まで）</label><input id="bpMargin" type="number" step="0.5" inputmode="decimal" value="10" /></div>
+        <div><label for="bpR">角R (mm)</label><input id="bpR" type="number" step="0.5" inputmode="decimal" value="5" /></div>
+        <div><label for="bpD">ビス穴径 Φ (mm)（0=穴なし）</label><input id="bpD" type="number" step="0.1" inputmode="decimal" value="5" /></div>
+        <div><label for="bpE">ビス穴の位置：端から中心まで (mm)</label><input id="bpE" type="number" step="0.5" inputmode="decimal" value="6" /></div>
+      </div>
+      <div class="row-actions"><button id="bpBtn" type="button" class="ok-btn">🪧 選択中の部品の周りにベース板を作る</button></div>
+      <div id="bpMsg" class="status" style="min-height:1.4em"></div>
     </div>
 
     <div class="row-actions" style="margin-top:14px"><button id="finishInputBtn" type="button" class="ok-btn">✅ 入力完了 → Gコードを生成する</button></div>
@@ -293,6 +335,11 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       <div><label for="dirOuter">外形の切断方向</label><select id="dirOuter"><option value="CW">時計回り（G2）</option><option value="CCW">反時計回り（G3）</option></select></div>
       <div><label for="dirHole">穴の切断方向</label><select id="dirHole"><option value="CW">時計回り（G2）</option><option value="CCW">反時計回り（G3）</option></select></div>
     </div>
+    <div class="grid-3" style="margin-top:12px">
+      <div><label for="tabCount">タブ（繋ぎ）本数／外形1つ（0=なし）</label><input id="tabCount" type="number" step="1" min="0" value="0" inputmode="numeric" /></div>
+      <div><label for="tabWidth">タブ幅 (mm)</label><input id="tabWidth" type="number" step="0.5" value="3" inputmode="decimal" /></div>
+    </div>
+    <div style="font-size:.78rem;color:var(--muted);margin-top:4px">タブ：外形の切断を数か所とぎらせて、切り抜いた部品が落下・ずれ・飛散しないよう板に繋ぎます（後で折って外す）。プレビューではオレンジの線が繋ぎ位置です。</div>
     <div class="row-actions">
       <button id="genGcodeBtn" type="button">⚙️ Gコードを生成する</button>
       <button id="copyGcodeBtn" class="secondary" type="button">コピー</button>
@@ -998,6 +1045,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     for (let y = 0; y <= canvas.height; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
 
     state.hit = []; state.boxes = [];
+    const tabs = tabCfg();
     const warn = [];
     const job = buildJob(warn);
     $("warnBox").innerHTML = [...new Set(warn)].map((w) => `⚠️ ${w}`).join("<br>");
@@ -1092,6 +1140,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
         ctx.save(); ctx.translate(st.sx, st.sy); ctx.rotate(Math.atan2(-tg.y, tg.x)); ctx.fillStyle = "#e2e8f0";
         ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(5, -5.5); ctx.lineTo(5, 5.5); ctx.closePath(); ctx.fill(); ctx.restore();
         if (!c.outer) strokeSegs(c.segs, "#22c55e", 2);
+        if (c.outer && tabs.n > 0) { const ts = tabSplit(c.segs, tabs.n, tabs.w); if (ts) ts.gaps.forEach((gp) => strokeSegs(gp, "#f97316", 5)); }
         cur = st;
       });
       if (job.parts.length > 1) {
@@ -1123,11 +1172,12 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const warn = [];
     const feed = Math.max(100, parseNumInput($("feedRate")) || 1800);
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
-    const job = buildJob(warn);
+    const job = buildJob(warn), tb = tabCfg();
     const lines = [
-      "; Generated by SnapCAM Proto v0.13.0",
+      "; Generated by SnapCAM Proto v0.14.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}, Outer: ${$("dirOuter").value}, Holes: ${$("dirHole").value}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
+      ...(tb.n > 0 ? [`; Tabs: ${tb.n} per outline x ${tb.w}mm`] : []),
       "G21 ; Millimeter units", "G90 ; Absolute positioning", "G17 G94",
       "M5  ; Torch OFF", "G0 X0.000 Y0.000"
     ];
@@ -1135,7 +1185,12 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       if (!p.contours.length) return;
       const nm = String(p.pt.name).replace(/[\r\n;()]/g, " ");
       lines.push("", `; ===== Part ${p.pi + 1}: ${nm} (offset X${roundNum(p.pt.ox || 0)} Y${roundNum(p.pt.oy || 0)}) =====`);
-      p.contours.forEach((c) => { lines.push("", `; --- ${c.label} ---`); emitContour(lines, c.segs, pierce, feed); });
+      p.contours.forEach((c) => {
+        lines.push("", `; --- ${c.label} ---`);
+        const ts = c.outer ? tabSplit(c.segs, tb.n, tb.w) : null;
+        if (!ts) { emitContour(lines, c.segs, pierce, feed); return; }
+        ts.kept.forEach((k, i) => { lines.push(`; tab piece ${i + 1}/${ts.kept.length}`); emitContour(lines, k, pierce, feed); });
+      });
     });
     lines.push("", "; --- End of Job ---", "G0 X0.000 Y0.000", "M2 ; Program End");
     $("gcodeOutput").value = lines.join("\n");
@@ -1840,7 +1895,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (far === 0) return loop;
     return rdp(loop.slice(0, far + 1), tol).slice(0, -1).concat(rdp(loop.slice(far).concat([loop[0]]), tol).slice(0, -1));
   }
-  function makeTextPart(text, fontKey, heightMm) {
+  function makeTextPart(text, fontKey, heightMm, stencil) {
     const [family, bold] = FONTS[fontKey] || FONTS.gothicB;
     const cv = document.createElement("canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
     let fs = 300;
@@ -1855,11 +1910,19 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const d = ctx.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
     for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
     const scale = heightMm / cap, tol = Math.max(0.35, 0.04 / scale);
+    const br = stencil ? bridgeIslands(a, W, H, Math.max(1, stencil.bridgeMm / scale)) : null;   // 島をブリッジで繋ぐ
     const polys = marching(a, W, H).map((lp) => simplifyLoop(lp, tol)).filter((lp) => lp.length >= 3).map((lp) => lp.map((p) => P2(p.x * scale, -p.y * scale))).filter((p) => Math.abs(polyArea(p)) > 0.05);
     if (!polys.length) throw new Error("文字の形を取り出せませんでした（この端末のフォントで表示できない文字かもしれません）");
     let mx = 1e9, my = 1e9, Mx = -1e9, My = -1e9;
     polys.forEach((p) => p.forEach((q) => { mx = Math.min(mx, q.x); my = Math.min(my, q.y); Mx = Math.max(Mx, q.x); My = Math.max(My, q.y); }));
     const loops = polys.map((p) => p.map((q, i) => { const n = p[(i + 1) % p.length]; return mkL(P2(q.x - mx, q.y - my), P2(n.x - mx, n.y - my)); }));
+    if (stencil) {
+      const pl = stencil.plate, m = pl.margin, pw = Mx - mx + 2 * m, ph = My - my + 2 * m;
+      const part = makePlatePart(round3(pw), round3(ph), pl.R, pl.d, pl.e, `ステンシル「${text.slice(0, 10)}」`);
+      let islands = 0;
+      nestInfo(loops).forEach((x) => { if (x.depth % 2 === 0) part.free.push({ hole: true, segs: toCW(shiftSegs(x.segs, m, m)) }); else islands++; });
+      return { part, w: pw, h: ph, br, islands };
+    }
     const part = { name: `文字「${text.slice(0, 12)}」`, ox: 0, oy: 0, steps: [], holes: [], free: [], actionLog: [] };
     nestInfo(loops).forEach((x) => part.free.push({ hole: x.depth % 2 === 1, segs: toCW(x.segs) }));
     return { part, w: Mx - mx, h: My - my };
@@ -1870,16 +1933,203 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (!text) return say("文字を入力してください。", true);
     if (!(hmm > 0)) return say("文字の高さ(mm)を0より大きい値で入力してください。", true);
     try {
-      const { part, w, h } = makeTextPart(text, $("txtFont").value, hmm);
-      const act = state.parts[state.cur], empty = !act.steps.length && !act.holes.length && !(act.free && act.free.length);
-      if (empty) state.parts[state.cur] = part;
-      else {
-        let maxX = 0;
-        buildJob([]).parts.forEach((p) => p.contours.forEach((c) => sampleSegs(c.segs, 4).forEach((q) => { if (q.x > maxX) maxX = q.x; })));
-        part.ox = round3(maxX + 10); state.parts.push(part); state.cur = state.parts.length - 1;
+      const stencil = $("txtStencil").checked ? { bridgeMm: parseNumInput($("txtBridge")) > 0 ? parseNumInput($("txtBridge")) : 2.5, plate: readPlate() } : null;
+      const r = makeTextPart(text, $("txtFont").value, hmm, stencil);
+      placeNewPart(r.part);
+      if (stencil) say(`ステンシル「${text}」を作成しました（ベース板 ${round3(r.w)} × ${round3(r.h)} mm、島${r.br.made ? "を ブリッジで繋ぎました（" + r.br.made + "か所）" : "なし"}${r.br.left || r.islands ? "。⚠️ 繋げられなかった島があります（落下する可能性）" : ""}）。文字の形が板の抜き穴になります。`, !!(r.br.left || r.islands));
+      else say(`文字「${text}」を部品として追加しました（幅${round3(r.w)} × 高さ${round3(r.h)} mm）。A・O・8 など中の抜き穴は先に切ります。移動・複製・オフセットも使えます。`);
+    } catch (e) { say(e.message, true); }
+  });
+
+  /* ---------- 島（中抜き）をブリッジで繋ぐ（文字画像上で処理） ---------- */
+  function bridgeIslands(a, W, H, bw) {
+    const N = W * H, lab = new Int32Array(N).fill(-1), members = [[]], st = [], fg = (i) => a[i] > 0.5;
+    const fill = (s, id) => {
+      st.length = 0; st.push(s); lab[s] = id;
+      while (st.length) {
+        const p = st.pop(); if (id > 0) members[id].push(p);
+        const x = p % W, y = (p / W) | 0;
+        if (x > 0 && lab[p - 1] < 0 && !fg(p - 1)) { lab[p - 1] = id; st.push(p - 1); }
+        if (x < W - 1 && lab[p + 1] < 0 && !fg(p + 1)) { lab[p + 1] = id; st.push(p + 1); }
+        if (y > 0 && lab[p - W] < 0 && !fg(p - W)) { lab[p - W] = id; st.push(p - W); }
+        if (y < H - 1 && lab[p + W] < 0 && !fg(p + W)) { lab[p + W] = id; st.push(p + W); }
       }
-      selectPart(state.cur);
-      say(`文字「${text}」を部品として追加しました（幅${round3(w)} × 高さ${round3(h)} mm）。A・O・8 など中の抜き穴は先に切ります。移動・複製・オフセットも使えます。`);
+    };
+    fill(0, 0);                                                    // 0番 = 外側の背景
+    for (let i = 0; i < N; i++) if (lab[i] < 0 && !fg(i)) { members.push([]); fill(i, members.length - 1); }
+    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]], conn = new Set([0]);
+    const carve = (c) => {
+      const [dx, dy] = DIRS[c.di], px = -dy, py = dx, hw = Math.ceil(bw / 2);
+      for (let t = 0; t <= c.len + 1; t++) for (let w = -hw; w <= hw; w++) {
+        const xx = c.x + dx * t + px * w, yy = c.y + dy * t + py * w;
+        if (xx >= 0 && yy >= 0 && xx < W && yy < H) a[yy * W + xx] = 0;     // 線の部分を残す（＝そこは切らない）
+      }
+    };
+    let made = 0, pending = members.map((_, id) => id).filter((id) => id > 0 && members[id].length > 30);
+    for (let pass = 0; pass < 6 && pending.length; pass++) {
+      const next = [];
+      for (const id of pending) {
+        const m = members[id];
+        let cx = 0, cy = 0; m.forEach((p) => { cx += p % W; cy += (p / W) | 0; }); cx /= m.length; cy /= m.length;
+        const cands = [];
+        for (const p of m) {
+          const x = p % W, y = (p / W) | 0;
+          DIRS.forEach(([dx, dy], di) => {
+            let xx = x + dx, yy = y + dy, len = 0;
+            if (xx < 0 || yy < 0 || xx >= W || yy >= H || !fg(yy * W + xx)) return;     // 島の縁から文字の線(太さ)を横切る向きだけ
+            while (xx >= 0 && yy >= 0 && xx < W && yy < H && fg(yy * W + xx)) { len++; xx += dx; yy += dy; }
+            if (xx < 0 || yy < 0 || xx >= W || yy >= H || !conn.has(lab[yy * W + xx])) return;   // 外側（か、既に繋いだ島）へ出る線だけ
+            cands.push({ di, x, y, len, score: len * 1000 + (dx ? Math.abs(y - cy) : Math.abs(x - cx)) });
+          });
+        }
+        if (!cands.length) { next.push(id); continue; }
+        cands.sort((u, v) => u.score - v.score);
+        const first = cands[0], opp = cands.find((c) => c.di === (first.di ^ 1)) || cands.find((c) => c.di !== first.di);
+        [first, opp].filter(Boolean).forEach((c) => { carve(c); made++; });          // 向かい合う2か所で島を支える
+        conn.add(id);
+      }
+      pending = next;
+    }
+    return { made, left: pending.length };
+  }
+
+  /* ---------- タブ（繋ぎ） ---------- */
+  const tabCfg = () => ({ n: Math.max(0, Math.floor(parseNumInput($("tabCount")) || 0)), w: parseNumInput($("tabWidth")) > 0 ? parseNumInput($("tabWidth")) : 3 });
+  const segLenOf = (g) => (g.t === "L" ? Math.hypot(g.x2 - g.x1, g.y2 - g.y1) : Math.abs(sweepOf(g)) * Math.hypot(g.x1 - g.cx, g.y1 - g.cy));
+  function subSeg(g, f0, f1) {
+    if (g.t === "L") return { ...g, x1: g.x1 + (g.x2 - g.x1) * f0, y1: g.y1 + (g.y2 - g.y1) * f0, x2: g.x1 + (g.x2 - g.x1) * f1, y2: g.y1 + (g.y2 - g.y1) * f1 };
+    const r = Math.hypot(g.x1 - g.cx, g.y1 - g.cy), a0 = Math.atan2(g.y1 - g.cy, g.x1 - g.cx), sw = sweepOf(g), pt = (f) => [g.cx + r * Math.cos(a0 + sw * f), g.cy + r * Math.sin(a0 + sw * f)];
+    const [x1, y1] = pt(f0), [x2, y2] = pt(f1);
+    return { ...g, x1: f0 === 0 ? g.x1 : x1, y1: f0 === 0 ? g.y1 : y1, x2: f1 === 1 ? g.x2 : x2, y2: f1 === 1 ? g.y2 : y2 };
+  }
+  function pathSlice(segs, lens, s0, s1) {
+    const out = []; let acc = 0;
+    segs.forEach((g, i) => {
+      const a = acc, b = acc + lens[i]; acc = b;
+      const lo = Math.max(a, s0), hi = Math.min(b, s1);
+      if (hi - lo > 1e-6) out.push(subSeg(g, (lo - a) / lens[i], (hi - a) / lens[i]));
+    });
+    return out;
+  }
+  // 閉じた切断経路を、数か所の「切らない区間(タブ)」で分割する。タブは長い直線の中ほどに寄せる
+  function tabSplit(segs, count, width) {
+    const lens = segs.map(segLenOf), L = lens.reduce((t, v) => t + v, 0);
+    let n = Math.floor(count);
+    if (n < 1 || !(width > 0)) return null;
+    n = Math.min(n, Math.floor(L / (width * 4)));
+    if (n < 1) return null;
+    const cand = []; let acc = 0;
+    segs.forEach((g, i) => { if (g.t === "L" && lens[i] >= width * 2.5) cand.push({ lo: acc + width, hi: acc + lens[i] - width }); acc += lens[i]; });
+    const centers = [];
+    for (let k = 0; k < n; k++) {
+      const target = ((k + 0.5) * L) / n;
+      let best = target, bd = Infinity;
+      cand.forEach((c) => { const p = Math.min(Math.max(target, c.lo), c.hi), d = Math.abs(p - target); if (d < bd && centers.every((q) => Math.abs(q - p) > width * 2)) { bd = d; best = p; } });
+      centers.push(best);
+    }
+    centers.sort((u, v) => u - v);
+    const s0 = centers[0] + width / 2;                               // 最初のタブの終わりから切り始める
+    const rot = pathSlice(segs, lens, s0, L).concat(pathSlice(segs, lens, 0, s0)), rl = rot.map(segLenOf);
+    const rel = centers.map((c) => (c - s0 + L) % L).sort((u, v) => u - v), kept = [], gaps = [];
+    let pos = 0;
+    rel.forEach((c) => {
+      const gs = c - width / 2, ge = c + width / 2;
+      if (gs - pos > 1e-6) kept.push(pathSlice(rot, rl, pos, gs));
+      gaps.push(pathSlice(rot, rl, gs, Math.min(ge, L)));
+      pos = ge;
+    });
+    if (L - pos > 1e-6) kept.push(pathSlice(rot, rl, pos, L));
+    return { kept: kept.filter((k) => k.length), gaps };
+  }
+  ["tabCount", "tabWidth"].forEach((id) => $(id).addEventListener("input", () => { drawPreview(); if ($("gcodeOutput").value) generateGCode(); }));
+
+  /* ---------- 部品ジェネレーター ---------- */
+  function placeNewPart(part) {
+    const act = state.parts[state.cur], empty = !act.steps.length && !act.holes.length && !(act.free && act.free.length);
+    if (empty) state.parts[state.cur] = part;
+    else {
+      let maxX = 0;
+      buildJob([]).parts.forEach((p) => p.contours.forEach((c) => sampleSegs(c.segs, 4).forEach((q) => { if (q.x > maxX) maxX = q.x; })));
+      part.ox = round3(maxX + 10); part.oy = 0; state.parts.push(part); state.cur = state.parts.length - 1;
+    }
+    selectPart(state.cur);
+  }
+  function makePlatePart(W, H, R, d, e, name) {
+    if (!(W > 0 && H > 0)) throw new Error("幅と高さを0より大きい値で入力してください。");
+    if (!(R >= 0)) R = 0;
+    if (R > Math.min(W, H) / 2 + 1e-9) throw new Error(`角Rが大きすぎます（最大 ${round3(Math.min(W, H) / 2)}mm）。`);
+    if (d > 0) {
+      if (!(e >= d / 2)) throw new Error(`穴の位置（端から穴の中心まで）は、穴径の半分（${round3(d / 2)}mm）以上にしてください。`);
+      if (!(e < W / 2 && e < H / 2)) throw new Error("穴の位置が板の中心を越えています。端からの距離を小さくしてください。");
+    }
+    const part = { name, ox: 0, oy: 0, steps: [], holes: [], free: [], actionLog: [] };
+    const S = (dir, len) => ({ kind: "ortho", dir, len, dx: 0, dy: 0, rAfter: R > 0 ? R : 0, rDir: "out", cAfter: 0 });
+    part.steps = [S("U", H), S("R", W), S("D", H), S("L", W)];                 // 4つの角すべてにR（辺の入力なので後から編集できる）
+    if (d > 0) [[e, e], [W - e, e], [W - e, H - e], [e, H - e]].forEach(([x, y]) => part.holes.push({ type: "circle", cx: round3(x), cy: round3(y), d }));
+    return part;
+  }
+  const numOr = (id, def) => { const v = parseNumInput($(id)); return Number.isFinite(v) ? v : def; };
+  $("plateBtn").addEventListener("click", () => {
+    const say = (t, warn) => { $("plMsg").innerHTML = warn ? `<span class="warn">⚠️ ${esc(t)}</span>` : `✅ ${esc(t)}`; };
+    try {
+      const W = numOr("plW", NaN), H = numOr("plH", NaN), part = makePlatePart(W, H, numOr("plR", 0), numOr("plD", 0), numOr("plE", 0), `プレート ${W}×${H}`);
+      placeNewPart(part);
+      say(`プレート ${W}×${H}（角R${numOr("plR", 0)}${numOr("plD", 0) > 0 ? `・四隅にΦ${numOr("plD", 0)}の穴` : ""}）を作りました。辺・R・穴は あとから編集できます。`);
+    } catch (e) { say(e.message, true); }
+  });
+  function makeFlangePart(shape, OD, ID, n, pcd, bd, a0, name) {
+    if (!(OD > 0)) throw new Error("外径（角フランジは一辺）を入力してください。");
+    if (ID > 0 && !(ID < OD)) throw new Error("内径は外径より小さくしてください。");
+    const R = OD / 2, part = { name, ox: 0, oy: 0, steps: [], holes: [], free: [], actionLog: [] };
+    if (shape === "square") { const S = (dir) => ({ kind: "ortho", dir, len: OD, dx: 0, dy: 0, rAfter: 0, rDir: "out", cAfter: 0 }); part.steps = [S("U"), S("R"), S("D"), S("L")]; }
+    else part.free.push({ hole: false, segs: circleSegs(R, R, R) });
+    if (ID > 0) part.holes.push({ type: "circle", cx: R, cy: R, d: ID });
+    if (n > 0) {
+      if (!(n <= 60 && pcd > 0 && bd > 0)) throw new Error("ボルト穴を付けるには、PCD と ボルト穴径 を入力してください（穴数は60以下）。");
+      if (ID > 0 && pcd / 2 - bd / 2 <= ID / 2) throw new Error("ボルト穴が内径の穴にかかります。PCDを大きくするか、穴径を小さくしてください。");
+      const start = Number.isFinite(a0) ? a0 : (shape === "square" && n === 4 ? 45 : 90);
+      for (let k = 0; k < n; k++) {
+        const ang = ((start + (360 * k) / n) * Math.PI) / 180, cx = R + (pcd / 2) * Math.cos(ang), cy = R + (pcd / 2) * Math.sin(ang);
+        const out = shape === "round" ? Math.hypot(cx - R, cy - R) + bd / 2 > R : cx - bd / 2 < 0 || cy - bd / 2 < 0 || cx + bd / 2 > OD || cy + bd / 2 > OD;
+        if (out) throw new Error("ボルト穴が外形からはみ出します。PCDを小さくするか、穴径を小さくしてください。");
+        part.holes.push({ type: "circle", cx: round3(cx), cy: round3(cy), d: bd });
+      }
+    }
+    return part;
+  }
+  $("flBtn").addEventListener("click", () => {
+    const say = (t, warn) => { $("flMsg").innerHTML = warn ? `<span class="warn">⚠️ ${esc(t)}</span>` : `✅ ${esc(t)}`; };
+    try {
+      const shape = $("flShape").value, OD = numOr("flOD", NaN), ID = numOr("flID", 0), n = Math.round(numOr("flN", 0));
+      const part = makeFlangePart(shape, OD, ID, n, numOr("flPCD", 0), numOr("flBD", 0), numOr("flA0", NaN), `${shape === "round" ? "丸" : "角"}フランジ ${OD}`);
+      placeNewPart(part);
+      say(`${shape === "round" ? "丸" : "角"}フランジ（外径${OD}・内径${ID || "なし"}・ボルト穴${n}個）を作りました。`);
+    } catch (e) { say(e.message, true); }
+  });
+  function readPlate() {
+    const pl = { margin: numOr("bpMargin", 10), R: numOr("bpR", 5), d: numOr("bpD", 5), e: numOr("bpE", 6) };
+    if (!(pl.margin > 0)) throw new Error("余白(mm)を0より大きい値で入力してください。");
+    if (pl.d > 0 && pl.e + pl.d / 2 > pl.margin + 1e-9) throw new Error(`ビス穴が文字にかかります。余白（${pl.margin}mm）を増やすか、ビス穴の位置（${pl.e}mm）を小さくしてください。`);
+    return pl;
+  }
+  function partBBox(part) {
+    const pts = [];
+    if (part.steps.length >= 3) pts.push(...sampleSegs(buildContour(part.steps, [], true).segs, 8));
+    (part.free || []).forEach((f) => { if (!f.open) pts.push(...sampleSegs(f.segs, 8)); });
+    part.holes.forEach((h) => pts.push(...sampleSegs(holeSegs(h, 0), 8)));
+    if (!pts.length) return null;
+    const b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    pts.forEach((q) => { b.x0 = Math.min(b.x0, q.x); b.y0 = Math.min(b.y0, q.y); b.x1 = Math.max(b.x1, q.x); b.y1 = Math.max(b.y1, q.y); });
+    return b;
+  }
+  $("bpBtn").addEventListener("click", () => {
+    const say = (t, warn) => { $("bpMsg").innerHTML = warn ? `<span class="warn">⚠️ ${esc(t)}</span>` : `✅ ${esc(t)}`; };
+    try {
+      const src = state.parts[state.cur], bb = partBBox(src);
+      if (!bb) throw new Error("ベース板を作る部品（切り文字など）を選んでください。選択中の部品が空です。");
+      const pl = readPlate(), W = round3(bb.x1 - bb.x0 + 2 * pl.margin), H = round3(bb.y1 - bb.y0 + 2 * pl.margin);
+      placeNewPart(makePlatePart(W, H, pl.R, pl.d, pl.e, `ベース板（${src.name}）`));
+      say(`「${src.name}」の周りに ${W} × ${H} mm のベース板${pl.d > 0 ? "（四隅にビス穴）" : ""}を作りました。文字と重ねて切らないよう、右隣に配置しています。`);
     } catch (e) { say(e.message, true); }
   });
 
