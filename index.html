@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.14.0</title>
+<title>SnapCAM Proto v0.15.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -57,7 +57,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.14.0</h1>
+    <h1>SnapCAM Proto v0.15.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -92,6 +92,26 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     <div id="imgPreviewBox" style="margin-top:12px;display:none"><img id="imgPreview" alt="図面プレビュー" style="max-width:100%;max-height:360px;border-radius:8px;border:1px solid var(--border)" /></div>
     <div class="row-actions"><button id="analyzeBtn" type="button">✨ AIで寸法・斜め・R/C・穴位置を抽出する</button>
       <button id="cornerBtn" type="button" class="secondary">🔁 R/Cの位置だけAIに再確認（今のR/Cは置き換わります）</button></div>
+    <details id="trDetails" style="margin-top:12px">
+      <summary style="cursor:pointer;font-weight:700;color:#7dd3fc">🖼 撮影した画像を二値化して、輪郭をそのまま切断データにする</summary>
+      <div style="margin-top:8px">
+        <div class="notes" style="font-size:.82rem;margin-bottom:8px">① スライダーを動かして、切りたい図形がはっきり黒くなる所で止めます（下の白黒画像が、実際に取り込まれる形です）。② 基準にする寸法（図形全体の幅か高さ）を入れます。③「輪郭を抽出して部品にする」を押します。真上から撮影し、紙や背景が無地でコントラストが高いほど正確です。</div>
+        <canvas id="trCanvas" width="320" height="240" style="width:100%;border:1px solid var(--border);border-radius:8px;background:#fff"></canvas>
+        <label for="trThr" style="margin-top:8px">しきい値: <b id="trThrVal">128</b>（右へ動かすほど黒い部分が増えます）</label>
+        <input id="trThr" type="range" min="0" max="255" value="128" style="padding:0" />
+        <div class="grid-2" style="margin-top:8px">
+          <div><label for="trMode">図形の見方</label><select id="trMode"><option value="fill">黒い部分が部品（影絵・型紙・塗りつぶし）</option><option value="line">線で囲まれた内側が部品（線画）</option></select></div>
+          <div><label for="trSmooth">輪郭の滑らかさ</label><select id="trSmooth"><option value="0.1">細かい (0.1mm)</option><option value="0.25" selected>標準 (0.25mm)</option><option value="0.6">粗い (0.6mm)</option></select></div>
+          <div><label for="trNoise">ゴミ（小さな点）の除去</label><select id="trNoise"><option value="0.00005">弱</option><option value="0.0003" selected>中</option><option value="0.0015">強</option></select></div>
+          <div><label for="trRefMm">基準にする寸法</label><div style="display:flex;gap:6px"><select id="trRef" style="width:46%"><option value="w">全体の幅</option><option value="h">全体の高さ</option></select><input id="trRefMm" type="number" step="0.1" inputmode="decimal" placeholder="mm" /></div></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input id="trInvert" type="checkbox" style="width:auto" /> 白黒を反転（白い部分を図形にする）</label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:6px"><input id="trShadow" type="checkbox" style="width:auto" /> 影・明るさのムラに強くする（線画向き。大きな塗りつぶし図形では切ってください）</label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:6px"><input id="trGrow" type="checkbox" checked style="width:auto" /> 線画のとき、線の太さを自動で補正する</label>
+        <div class="row-actions"><button id="trBtn" type="button" class="ok-btn">✂ 輪郭を抽出して部品にする</button></div>
+        <div id="trMsg" class="status" style="min-height:1.4em"></div>
+      </div>
+    </details>
     <div id="statusMsg" class="status"></div>
     <div style="margin-top:12px">
       <label for="readingNotes">【読み取りメモ】文字を直接直せます（直したら「作図に反映」）</label>
@@ -140,7 +160,13 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
         <button id="rInBtn" type="button" class="r-in-btn">逆R</button>
         <button id="cModeBtn" type="button" class="c-btn">C 面取り</button>
       </div>
-      <div class="rc-row" style="grid-template-columns:1fr"><button id="closeOriginBtn" type="button" style="background:#7c3aed;padding:11px 8px">🏠 原点へ戻って閉じる</button></div>
+      <div class="rc-row" style="grid-template-columns:1fr 1fr 1fr">
+          <button id="closeOriginBtn" type="button" style="background:#7c3aed;padding:11px 4px;font-size:.85rem">🏠 原点へ戻って閉じる</button>
+          <button id="mirBtn" type="button" style="background:#0f766e;padding:11px 4px;font-size:.85rem">🪞 ミラーして閉じる</button>
+          <button id="undoAllBtn" type="button" style="background:#b45309;padding:11px 4px;font-size:.85rem" disabled>↩ Undo</button>
+        </div>
+        <div style="margin-top:6px"><label for="mirVertex">ミラーの軸にする頂点（原点とこの頂点を結ぶ線で折り返して閉じます。手入力でも取り込みでも使えます）</label><select id="mirVertex"></select></div>
+        <div id="mirMsg" class="status" style="min-height:1.2em"></div>
         <div id="stepMsg" class="status" style="min-height:1.2em"></div>
         <div id="diagInputArea" class="diag-box" style="display:none">
         <div style="font-size:.84rem;color:#7dd3fc;margin-bottom:6px">斜め線入力（現在地からの移動量：横 ΔX [右+ / 左-]、縦 ΔY [上+ / 下-]）</div>
@@ -179,9 +205,42 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
         </div>
       </div>
       <div class="row-actions">
-        <button id="undoStepBtn" type="button" class="secondary">1つ戻す（R/C解除→辺削除）</button>
+        
         <button id="clearStepBtn" type="button" class="secondary">この部品の作図をクリア</button>
       </div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>作図する部品（複数登録・複製できます。上の寸法入力・穴の設定は「選択中の部品」に反映されます）</label>
+      <div id="partTabs" class="part-tabs"></div>
+      <div class="grid-3">
+        <div><label for="partName">部品名</label><input id="partName" type="text" placeholder="例: ブラケット" /></div>
+        <div><label for="partOx">板上の配置 X (mm)</label><input id="partOx" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+        <div><label for="partOy">板上の配置 Y (mm)</label><input id="partOy" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+      </div>
+      <div class="row-actions">
+        <button id="addPartBtn" type="button">＋ 新規部品（白紙）</button>
+        <button id="delPartBtn" type="button" class="secondary">この部品を削除</button>
+      </div>
+      <div class="grid-3" style="margin-top:12px">
+        <div><label for="dupCount">複製する数</label><input id="dupCount" type="number" step="1" min="1" inputmode="numeric" value="1" /></div>
+        <div><label for="dupDx">X間隔 (mm)</label><input id="dupDx" type="number" step="0.1" inputmode="decimal" placeholder="空欄=部品幅+10" /></div>
+        <div><label for="dupDy">Y間隔 (mm)</label><input id="dupDy" type="number" step="0.1" inputmode="decimal" placeholder="空欄=0" /></div>
+      </div>
+      <div class="row-actions"><button id="dupPartBtn" type="button" class="ok-btn">⧉ 選択中の部品を複製して並べる</button></div>
+      <div id="partMsg" class="status" style="min-height:1.4em"></div>
+      <div id="freeInfo" style="font-size:.82rem;color:var(--muted)"></div>
+      <div class="row-actions"><button id="freeDelBtn" type="button" class="secondary" style="display:none">📐 この部品の取り込み図形を削除</button></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>⇔ パスのオフセット（選択中の部品の外形を、外側＋／内側−へずらした新しいパスを作ります）</label>
+      <div class="grid-3">
+        <div><label for="offDist">距離 (mm)（＋外側 / −内側）</label><input id="offDist" type="number" step="0.1" inputmode="decimal" placeholder="例: 5 または -3" /></div>
+        <div><label for="offKeep">元のパス</label><select id="offKeep"><option value="keep">残す（両方を切る）</option><option value="del">削除（置き換える）</option></select></div>
+      </div>
+      <div class="row-actions"><button id="offBtn" type="button" class="ok-btn">⇔ オフセットを作る</button></div>
+      <div id="offMsg" class="status" style="min-height:1.4em"></div>
     </div>
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
@@ -219,61 +278,6 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     </div>
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-      <label>作図する部品（複数登録・複製できます。上の寸法入力・穴の設定は「選択中の部品」に反映されます）</label>
-      <div id="partTabs" class="part-tabs"></div>
-      <div class="grid-3">
-        <div><label for="partName">部品名</label><input id="partName" type="text" placeholder="例: ブラケット" /></div>
-        <div><label for="partOx">板上の配置 X (mm)</label><input id="partOx" type="number" step="0.1" inputmode="decimal" value="0" /></div>
-        <div><label for="partOy">板上の配置 Y (mm)</label><input id="partOy" type="number" step="0.1" inputmode="decimal" value="0" /></div>
-      </div>
-      <div class="row-actions">
-        <button id="addPartBtn" type="button">＋ 新規部品（白紙）</button>
-        <button id="delPartBtn" type="button" class="secondary">この部品を削除</button>
-      </div>
-      <div class="grid-3" style="margin-top:12px">
-        <div><label for="dupCount">複製する数</label><input id="dupCount" type="number" step="1" min="1" inputmode="numeric" value="1" /></div>
-        <div><label for="dupDx">X間隔 (mm)</label><input id="dupDx" type="number" step="0.1" inputmode="decimal" placeholder="空欄=部品幅+10" /></div>
-        <div><label for="dupDy">Y間隔 (mm)</label><input id="dupDy" type="number" step="0.1" inputmode="decimal" placeholder="空欄=0" /></div>
-      </div>
-      <div class="row-actions"><button id="dupPartBtn" type="button" class="ok-btn">⧉ 選択中の部品を複製して並べる</button></div>
-      <div id="partMsg" class="status" style="min-height:1.4em"></div>
-      <div id="freeInfo" style="font-size:.82rem;color:var(--muted)"></div>
-      <div class="row-actions"><button id="freeDelBtn" type="button" class="secondary" style="display:none">📐 この部品の取り込み図形を削除</button></div>
-    </div>
-
-    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-      <label>⇔ パスのオフセット（選択中の部品の外形を、外側＋／内側−へずらした新しいパスを作ります）</label>
-      <div class="grid-3">
-        <div><label for="offDist">距離 (mm)（＋外側 / −内側）</label><input id="offDist" type="number" step="0.1" inputmode="decimal" placeholder="例: 5 または -3" /></div>
-        <div><label for="offKeep">元のパス</label><select id="offKeep"><option value="keep">残す（両方を切る）</option><option value="del">削除（置き換える）</option></select></div>
-      </div>
-      <div class="row-actions"><button id="offBtn" type="button" class="ok-btn">⇔ オフセットを作る</button></div>
-      <div id="offMsg" class="status" style="min-height:1.4em"></div>
-    </div>
-
-    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-      <label>🪞 ミラー作製（閉じていない形を、原点と選んだ頂点を結ぶ線で折り返して閉じます。手入力でも取り込みでも使えます）</label>
-      <div class="grid-2">
-        <div><label for="mirVertex">軸にする頂点（原点とこの頂点を結ぶ線が軸）</label><select id="mirVertex"></select></div>
-        <div style="display:flex;align-items:flex-end"><button id="mirBtn" type="button" class="ok-btn">🪞 ミラーして閉じる</button></div>
-      </div>
-      <div id="mirMsg" class="status" style="min-height:1.4em"></div>
-    </div>
-
-    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-      <label>🔤 切り文字（入力した文字を、そのまま切り抜く形にします。太字がおすすめ：線がカーフ幅より細いと切れません）</label>
-      <div class="grid-3">
-        <div><label for="txtInput">文字（1行・40文字まで）</label><input id="txtInput" type="text" maxlength="40" placeholder="例: A-12 / 山田" /></div>
-        <div><label for="txtHeight">文字の高さ (mm)</label><input id="txtHeight" type="number" step="1" value="30" inputmode="decimal" /></div>
-        <div><label for="txtFont">書体</label><select id="txtFont"><option value="gothicB">ゴシック（太字）</option><option value="gothic">ゴシック</option><option value="mincho">明朝</option><option value="mono">等幅（太字）</option></select></div>
-      </div>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input id="txtStencil" type="checkbox" style="width:auto" /> ステンシル化（O・A・日・田などの内側＝島をブリッジで繋ぎ、文字を板の抜き穴にします。ベース板は下の「フチ取りプレート」の設定で自動作成）</label>
-      <div class="grid-3" style="margin-top:6px"><div><label for="txtBridge">ブリッジ幅 (mm)</label><input id="txtBridge" type="number" step="0.5" value="2.5" inputmode="decimal" /></div></div>
-      <div class="row-actions"><button id="txtBtn" type="button" class="ok-btn">🔤 文字を部品として追加</button></div>
-      <div id="txtMsg" class="status" style="min-height:1.4em"></div>
-    </div>
-
-    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
       <label>▭ 四隅R＋四隅穴あけプレート（寸法を入れるだけで、ブラケット・ベースプレートが完成）</label>
       <div class="grid-3">
         <div><label for="plW">幅 (mm)</label><input id="plW" type="number" step="0.1" inputmode="decimal" placeholder="例: 120" /></div>
@@ -299,6 +303,24 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       </div>
       <div class="row-actions"><button id="flBtn" type="button" class="ok-btn">◎ フランジを作る</button></div>
       <div id="flMsg" class="status" style="min-height:1.4em"></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>🔤 文字入力（切り文字にする文字・高さ・書体）</label>
+      <div class="grid-3">
+        <div><label for="txtInput">文字（1行・40文字まで）</label><input id="txtInput" type="text" maxlength="40" placeholder="例: A-12 / 山田" /></div>
+        <div><label for="txtHeight">文字の高さ (mm)</label><input id="txtHeight" type="number" step="1" value="30" inputmode="decimal" /></div>
+        <div><label for="txtFont">書体</label><select id="txtFont"><option value="gothicB">ゴシック（太字）</option><option value="gothic">ゴシック</option><option value="mincho">明朝</option><option value="mono">等幅（太字）</option></select></div>
+      </div>
+      <div style="font-size:.78rem;color:var(--muted);margin-top:4px">線が細い書体は、カーフ幅より細いと切れません。太字がおすすめです。</div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>✂ 切り文字（上で入力した文字を、そのまま切り抜く形にします）</label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px"><input id="txtStencil" type="checkbox" style="width:auto" /> ステンシル化（O・A・日・田などの内側＝島をブリッジで繋ぎ、文字を板の抜き穴にします。ベース板は下の「フチ取りプレート」の設定で自動作成）</label>
+      <div class="grid-3" style="margin-top:6px"><div><label for="txtBridge">ブリッジ幅 (mm)</label><input id="txtBridge" type="number" step="0.5" value="2.5" inputmode="decimal" /></div></div>
+      <div class="row-actions"><button id="txtBtn" type="button" class="ok-btn">🔤 文字を部品として追加</button></div>
+      <div id="txtMsg" class="status" style="min-height:1.4em"></div>
     </div>
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
@@ -397,6 +419,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       $("imgPreview").src = result;
       $("imgPreviewBox").style.display = "block";
       state.imageBase64 = result.split(",")[1];
+      trPrepare(result);
     };
     reader.readAsDataURL(file);
   });
@@ -986,15 +1009,6 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     refreshMirrorUI();
   }
 
-  $("undoStepBtn").addEventListener("click", () => {
-    if (state.actionLog.length === 0) return;
-    const last = state.actionLog.pop();
-    if (last.type === "mod") {
-      const t = state.steps[last.stepIndex];
-      if (t) { t.rAfter = last.prevR; t.rDir = last.prevRDir; t.cAfter = last.prevC; $("statusMsg").textContent = `↩️ #${last.stepIndex + 1} の R/C 指定だけを解除しました。`; }
-    } else { state.steps.pop(); $("statusMsg").textContent = "↩️ 直前の辺ステップを削除しました。"; }
-    syncFromSteps();
-  });
   $("clearStepBtn").addEventListener("click", () => {
     memoDirty = false; state.steps = []; state.actionLog = []; state.pendingMod = null; state.editIdx = -1; $("stepEditor").style.display = "none";
     updateHint(); syncFromSteps();
@@ -1174,7 +1188,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
     const job = buildJob(warn), tb = tabCfg();
     const lines = [
-      "; Generated by SnapCAM Proto v0.14.0",
+      "; Generated by SnapCAM Proto v0.15.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}, Outer: ${$("dirOuter").value}, Holes: ${$("dirHole").value}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       ...(tb.n > 0 ? [`; Tabs: ${tb.n} per outline x ${tb.w}mm`] : []),
@@ -1512,6 +1526,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     }
     return v;
   }
+  let circleTol = 0;   // 画像から取り込んだ輪郭は、円の判定をゆるめる
   function circleOf(segs) {
     if (segs.every((g) => g.t === "A")) {
       const c = P2(segs[0].cx, segs[0].cy), r = Math.hypot(segs[0].x1 - c.x, segs[0].y1 - c.y);
@@ -1521,7 +1536,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (segs.length < 12 || !segs.every((g) => g.t === "L")) return null;
     const pts = segs.map((g) => P2(g.x1, g.y1)), cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
     const rs = pts.map((p) => Math.hypot(p.x - cx, p.y - cy)), r = rs.reduce((t, v) => t + v, 0) / rs.length;
-    return Math.max(...rs.map((v) => Math.abs(v - r))) < Math.max(0.02, 0.004 * r) ? { cx, cy, r } : null;
+    return Math.max(...rs.map((v) => Math.abs(v - r))) < Math.max(0.02, 0.004 * r, circleTol) ? { cx, cy, r } : null;
   }
   // 穴の輪郭が 円/矩形/長穴 なら、今の穴の設定に変換する
   function holeNative(segs) {
@@ -1647,22 +1662,25 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     return { isSvg, parts, size: P2(Math.max(...all.map((p) => p.x)) - mx, Math.max(...all.map((p) => p.y)) - my), note: r.note, warns };
   }
 
-  let cadFile = null, lastImport = [];
-  function applyImported(parts) {
-    state.parts = state.parts.filter((p) => !lastImport.includes(p));
+  let cadFile = null;
+  const lastImports = {};
+  function applyImported(parts, tag = "cad") {
+    const prev = lastImports[tag] || [];
+    state.parts = state.parts.filter((p) => !prev.includes(p));
     if (!state.parts.length) state.parts.push(newPart("部品1"));
     state.cur = Math.min(state.cur, state.parts.length - 1);
     const isEmpty = (p) => !p.steps.length && !p.holes.length && !(p.free && p.free.length);
-    lastImport = []; let first = -1;
+    lastImports[tag] = []; let first = -1;
     parts.forEach((np, i) => {
       np.actionLog = np.steps.map(() => ({ type: "step" }));
       if (i === 0 && isEmpty(state.parts[state.cur])) { state.parts[state.cur] = np; first = state.cur; }
       else { state.parts.push(np); if (first < 0) first = state.parts.length - 1; }
-      lastImport.push(np);
+      lastImports[tag].push(np);
     });
     selectPart(first);
   }
-  function runCadImport() {
+  function runCadImport() { try { runCadImport0(); } finally { undoCommit(); } }
+  function runCadImport0() {
     if (!cadFile) { $("cadMsg").innerHTML = '<span class="warn">⚠️ 先にDXFまたはSVGファイルを選んでください。</span>'; return; }
     try {
       const res = importCad(cadFile.name, cadFile.text);
@@ -2133,6 +2151,156 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     } catch (e) { say(e.message, true); }
   });
 
+  /* ---------- 全項目に効く Undo（部品データのスナップショット方式） ---------- */
+  const undo = { stack: [], last: null, chars: 0 };
+  const snapState = () => JSON.stringify(state.parts);
+  function updateUndoBtn() {
+    $("undoAllBtn").textContent = `↩ Undo${undo.stack.length ? ` (${undo.stack.length})` : ""}`;
+    $("undoAllBtn").disabled = !undo.stack.length;
+  }
+  function undoCommit() {
+    const now = snapState();
+    if (undo.last === null) { undo.last = now; return; }
+    if (now === undo.last) return;
+    undo.stack.push(undo.last); undo.chars += undo.last.length; undo.last = now;
+    while (undo.stack.length > 40 || undo.chars > 40e6) undo.chars -= undo.stack.shift().length;
+    updateUndoBtn();
+  }
+  // ボタン・入力確定・ドラッグ終了のあとで、部品データが変わっていれば1つ前の状態を記録する
+  ["click", "change", "pointerup"].forEach((ev) => document.addEventListener(ev, (e) => { if (!(e.target && e.target.id === "undoAllBtn")) undoCommit(); }));
+  document.addEventListener("keyup", (e) => { if (e.key === "Enter") undoCommit(); });
+  $("undoAllBtn").addEventListener("click", () => {
+    if (!undo.stack.length) return;
+    const prev = undo.stack.pop(); undo.chars -= prev.length;
+    state.parts = JSON.parse(prev);
+    if (!state.parts.length) state.parts.push(newPart("部品1"));
+    state.cur = Math.min(state.cur, state.parts.length - 1);
+    state.editIdx = -1; state.pendingMod = null; memoDirty = false; mirManual = false;
+    Object.keys(lastImports).forEach((k) => delete lastImports[k]);
+    $("stepEditor").style.display = "none";
+    undo.last = prev; updateHint(); renderPartUI(); renderHolesUI(); syncFromSteps(); updateUndoBtn();
+    if ($("gcodeOutput").value) generateGCode();
+    $("stepMsg").textContent = `↩️ 1つ前の状態に戻しました（あと${undo.stack.length}回戻せます）。`;
+  });
+
+  /* ---------- 画像の二値化 → 輪郭の抽出 ---------- */
+  const tr = { W: 0, H: 0, gray: null, norm: null, ready: false, overlay: null };
+  function trPrepare(dataUrl) {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), W = Math.max(1, Math.round(img.naturalWidth * k)), H = Math.max(1, Math.round(img.naturalHeight * k));
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(img, 0, 0, W, H);
+      const d = cx.getImageData(0, 0, W, H).data, g = new Uint8ClampedArray(W * H);
+      for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+      Object.assign(tr, { W, H, gray: g, norm: null, ready: true, overlay: null });
+      $("trCanvas").width = W; $("trCanvas").height = H;
+      trRender();
+      $("trMsg").textContent = "画像を読み込みました。スライダーで二値化を調整してください。";
+    };
+    img.src = dataUrl;
+  }
+  function trFlatten(g, W, H) {           // 照明ムラを平らにする（背景を大きな窓の平均で推定して割る）
+    const r = Math.max(12, Math.round(Math.min(W, H) / 6)), S = new Float64Array((W + 1) * (H + 1)), out = new Uint8ClampedArray(W * H);
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += g[y * W + x]; S[(y + 1) * (W + 1) + x + 1] = S[y * (W + 1) + x + 1] + row; } }
+    for (let y = 0; y < H; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+      for (let x = 0; x < W; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1);
+        const bg = (S[y1 * (W + 1) + x1] - S[y0 * (W + 1) + x1] - S[y1 * (W + 1) + x0] + S[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+        out[y * W + x] = Math.min(255, (g[y * W + x] / Math.max(bg, 1)) * 190);
+      }
+    }
+    return out;
+  }
+  function trMask() {
+    const src = $("trShadow").checked ? (tr.norm || (tr.norm = trFlatten(tr.gray, tr.W, tr.H))) : tr.gray;
+    const T = Number($("trThr").value), inv = $("trInvert").checked, m = new Uint8Array(tr.W * tr.H);
+    for (let i = 0; i < m.length; i++) m[i] = (src[i] < T) !== inv ? 1 : 0;
+    return m;
+  }
+  function trRender() {
+    $("trThrVal").textContent = $("trThr").value;
+    if (!tr.ready) return;
+    const cv = $("trCanvas"), cx = cv.getContext("2d"), m = trMask(), id = cx.createImageData(tr.W, tr.H);
+    for (let i = 0; i < m.length; i++) { const v = m[i] ? 0 : 255; id.data[i * 4] = v; id.data[i * 4 + 1] = v; id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
+    cx.putImageData(id, 0, 0);
+    if (tr.overlay) {
+      cx.strokeStyle = "#ef4444"; cx.lineWidth = Math.max(1.5, tr.W / 400);
+      tr.overlay.forEach((lp) => { cx.beginPath(); lp.forEach((p, i) => (i ? cx.lineTo(p.x - 3, p.y - 3) : cx.moveTo(p.x - 3, p.y - 3))); cx.closePath(); cx.stroke(); });
+    }
+  }
+  // 画像のにじみで丸まった角（短い辺2本）を、前後の辺の交点に戻して尖った角にする
+  function sharpenLoop(pts, minLen) {
+    let p = pts.slice();
+    for (let guard = 0; guard < 200 && p.length > 4; guard++) {
+      let done = true;
+      for (let i = 0; i < p.length; i++) {
+        const n = p.length, a = p[(i - 1 + n) % n], b = p[i], c = p[(i + 1) % n], d = p[(i + 2) % n];
+        if (Math.hypot(c.x - b.x, c.y - b.y) >= minLen) continue;
+        const d1x = b.x - a.x, d1y = b.y - a.y, d2x = d.x - c.x, d2y = d.y - c.y, cr = d1x * d2y - d1y * d2x;
+        if (Math.abs(cr) < 1e-9) continue;
+        const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / cr, q = P2(a.x + d1x * t, a.y + d1y * t);
+        if (Math.hypot(q.x - b.x, q.y - b.y) > minLen * 4 || Math.hypot(q.x - c.x, q.y - c.y) > minLen * 4) continue;
+        p.splice(i, 2, q); done = false; break;
+      }
+      if (done) break;
+    }
+    return p;
+  }
+  let trRaf = 0;
+  const trSoon = () => { tr.overlay = null; if (!trRaf) trRaf = requestAnimationFrame(() => { trRaf = 0; trRender(); }); };
+  $("trThr").addEventListener("input", trSoon);
+  ["trInvert", "trShadow"].forEach((id) => $(id).addEventListener("change", trSoon));
+  $("trMode").addEventListener("change", () => { $("trShadow").checked = $("trMode").value === "line"; trSoon(); });
+  $("trBtn").addEventListener("click", () => {
+    const say = (t, warn) => { $("trMsg").innerHTML = warn ? `<span class="warn">⚠️ ${esc(t)}</span>` : `✅ ${esc(t)}`; };
+    if (!tr.ready) return say("先に「2. 図面撮影・読み込み」で写真を選んでください。", true);
+    const refMm = parseNumInput($("trRefMm"));
+    if (!(refMm > 0)) return say("基準にする寸法（図形全体の幅か高さ）をmmで入力してください。", true);
+    const m = trMask(), pad = 3, W2 = tr.W + pad * 2, H2 = tr.H + pad * 2, f = new Float32Array(W2 * H2), g = new Float32Array(W2 * H2);
+    let fgArea = 0;
+    for (let y = 0; y < tr.H; y++) for (let x = 0; x < tr.W; x++) if (m[y * tr.W + x]) { f[(y + pad) * W2 + x + pad] = 1; fgArea++; }
+    for (let y = 1; y < H2 - 1; y++) for (let x = 1; x < W2 - 1; x++) { const i = y * W2 + x; g[i] = (f[i - W2 - 1] + f[i - W2] + f[i - W2 + 1] + f[i - 1] + f[i] + f[i + 1] + f[i + W2 - 1] + f[i + W2] + f[i + W2 + 1]) / 9; }
+    const minA = Math.max(20, tr.W * tr.H * Number($("trNoise").value));
+    let loops = marching(g, W2, H2).map((pts) => ({ pts, area: Math.abs(polyArea(pts)) })).filter((l) => l.area >= minA).sort((a, b) => b.area - a.area).slice(0, 120);
+    if (!loops.length) return say("輪郭が見つかりませんでした。しきい値を動かして、図形が黒く出る位置に合わせてください。", true);
+    const perim = loops.reduce((t, l) => t + l.pts.reduce((sum, p, i) => { const q = l.pts[(i + 1) % l.pts.length]; return sum + Math.hypot(q.x - p.x, q.y - p.y); }, 0), 0);
+    const toSegs = (pts) => pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return mkL(P2(p.x, p.y), P2(q.x, q.y)); });
+    const line = $("trMode").value === "line";
+    let sel = loops;
+    if (line) {                                        // 線画：線で囲まれた内側（線の内側の縁）を部品の形にする
+      const inf = nestInfo(loops.map((l) => toSegs(l.pts)));
+      sel = loops.filter((_, i) => inf[i].depth % 2 === 1);
+      if (!sel.length) return say("線で囲まれた閉じた図形が見つかりませんでした。線が途切れていないか、しきい値を確認してください。", true);
+    }
+    const inf2 = nestInfo(sel.map((l) => toSegs(l.pts)));
+    let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9;
+    sel.forEach((l, i) => { if (inf2[i].depth === 0) l.pts.forEach((p) => { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); by0 = Math.min(by0, p.y); by1 = Math.max(by1, p.y); }); });
+    const strokePx = line && $("trGrow").checked ? (2 * fgArea) / perim : 0, grow = strokePx / 2;
+    const extent = ($("trRef").value === "w" ? bx1 - bx0 : by1 - by0) + 2 * grow;
+    if (!(extent > 5)) return say("図形が小さすぎて寸法を決められません。しきい値を調整してください。", true);
+    const scale = refMm / extent, tolPx = Math.max(0.7, Number($("trSmooth").value) / scale), over = [];
+    let mmLoops = sel.map((l) => {
+      const pts = sharpenLoop(simplifyLoop(l.pts, tolPx), Math.max(3, 2.5 * tolPx)); over.push(pts);
+      let segs = toSegs(pts.map((p) => P2(p.x * scale, -p.y * scale)));
+      if (grow > 0) segs = offsetContour(segs, outerDist(segs, 1) * grow * scale, []);
+      return segs;
+    }).filter((sg) => sg.length >= 3);
+    const all = mmLoops.flatMap((sg) => sampleSegs(sg, 4)), mx = Math.min(...all.map((p) => p.x)), my = Math.min(...all.map((p) => p.y));
+    mmLoops = mmLoops.map((sg) => shiftSegs(sg, -mx, -my));
+    const info = nestInfo(mmLoops), outers = info.map((_, i) => i).filter((i) => info[i].depth % 2 === 0);
+    circleTol = Math.max(0.05, Number($("trSmooth").value) * 1.5);
+    let parts;
+    try { parts = outers.map((i, k) => makePart(info[i].segs, info.filter((h) => h.parent === i && h.depth % 2 === 1).map((h) => h.segs), outers.length > 1 ? `画像輪郭-${k + 1}` : "画像輪郭")); }
+    finally { circleTol = 0; }
+    applyImported(parts, "trace");
+    tr.overlay = over; trRender();
+    const w = Math.max(...all.map((p) => p.x)) - mx, h = Math.max(...all.map((p) => p.y)) - my;
+    const nh = parts.reduce((t, p) => t + p.holes.length + p.free.filter((q) => q.hole).length, 0);
+    say(`輪郭を取り込みました: 部品${parts.length}個・穴${nh}個、全体 幅${round3(w)} × 高さ${round3(h)} mm（1pxあたり${round3(scale * 100) / 100}mm${strokePx ? `、線の太さ約${round3(strokePx * scale)}mmを補正` : ""}）。${parts.length > 6 ? "部品が多すぎる場合は、ゴミの除去を強くするかしきい値を調整してください。" : "図面と大きさを見比べてください。違うときは基準の寸法を直してもう一度押してください（前回の取り込みは置き換わります）。"}`, parts.length > 6);
+  });
+
   /* ---------- AI解析（検算つき・誤りがあればAIに再確認） ---------- */
   const AI_PROMPT = `あなたは板金・プラズマ切断向けの図面解析AIです。手書きまたは製図の写真から部品の外形と穴を読み取り、JSONのみを返してください。
 
@@ -2446,7 +2614,7 @@ R・Cの記号が無ければ空の配列にしてください。`;
       }
     } catch (err) {
       $("statusMsg").innerHTML = `<span class="warn">❌ 解析エラー: ${err.message}</span>`;
-    }
+    } finally { undoCommit(); }
   });
 
   $("cornerBtn").addEventListener("click", async () => {
@@ -2467,7 +2635,7 @@ R・Cの記号が無ければ空の配列にしてください。`;
       else $("statusMsg").textContent = "✅ R/Cの位置を再確認しました。プレビューを図面と見比べてください。";
     } catch (err) {
       $("statusMsg").innerHTML = `<span class="warn">❌ R/Cの再確認に失敗しました: ${err.message}</span>`;
-    }
+    } finally { undoCommit(); }
   });
 
   $("holesText").addEventListener("input", () => { state.holes = parseHolesText($("holesText").value); renderHolesUI(); drawPreview(); });
@@ -2484,7 +2652,8 @@ R・Cの記号が無ければ空の配列にしてください。`;
   renderPartUI();
   renderHolesUI();
   syncFromSteps();
-})();
+  undo.last = snapState(); updateUndoBtn();
+window.__st=state;})();
 </script>
 </body>
 </html>
