@@ -88,7 +88,12 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input id="cadOpen" type="checkbox" style="width:auto" /> 閉じていない線も部品として取り込む（ミラーで閉じる用）</label>
       <div id="cadMsg" class="status" style="min-height:1.4em"></div>
     </div>
-    <input id="imageInput" type="file" accept="image/*" capture="environment" />
+    <div class="row-actions">
+  <button id="aiCamBtn" type="button" class="secondary">📷 カメラで撮影</button>
+  <button id="aiGalleryBtn" type="button" class="secondary">🖼 保存画像から選ぶ</button>
+</div>
+<input id="aiCamInput" type="file" accept="image/*" capture="environment" style="display:none" />
+<input id="aiGalleryInput" type="file" accept="image/*" style="display:none" />
     <div id="imgPreviewBox" style="margin-top:12px;display:none"><img id="imgPreview" alt="図面プレビュー" style="max-width:100%;max-height:360px;border-radius:8px;border:1px solid var(--border)" /></div>
     <div class="row-actions"><button id="analyzeBtn" type="button">✨ AIで寸法・斜め・R/C・穴位置を抽出する</button>
       <button id="cornerBtn" type="button" class="secondary">🔁 R/Cの位置だけAIに再確認（今のR/Cは置き換わります）</button></div>
