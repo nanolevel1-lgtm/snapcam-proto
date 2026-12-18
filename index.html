@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.17.0</title>
+<title>SnapCAM Proto v0.18.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -63,7 +63,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.17.0</h1>
+    <h1>SnapCAM Proto v0.18.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -148,7 +148,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
   <div class="card" id="previewCard">
     <h2>3. 仕上がり・ツールパス確認 ＆ 寸法→方向/正R/逆R/Cで即作図</h2>
     <div class="preview-wrap"><canvas id="pathCanvas" width="520" height="420"></canvas></div>
-    <div class="legend"><span>🟦 設計寸法</span><span>🟩 切断パス（カーフ補正済）</span><span>🟥 早送り移動（G0）</span><span>🟨 原点（最底辺左端 0,0）</span></div>
+    <div class="legend"><span>🟦 設計寸法</span><span>🟩 切断パス（カーフ補正済）</span><span>🟥 早送り移動（G0）</span><span>🟪 リードイン／アウト（○=ピアス位置）</span><span>🟨 原点（最底辺左端 0,0）</span></div>
     <div style="font-size:.78rem;color:var(--muted);margin-top:6px">👆 白い点（角）をタップすると、その角にR/Cを設定できます。白い矢印は切断が進む向きです。</div>
     <div class="row-actions"><button id="moveModeBtn" type="button" class="secondary">✋ 部品の移動モード: OFF（ONでドラッグ移動）</button><button id="matBtn" type="button" class="secondary">🧱 材料プレビュー: OFF</button></div>
     <div id="islandInfo" class="status" style="color:var(--muted);min-height:1.2em"></div>
@@ -393,6 +393,21 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       <div><label for="tabWidth">タブ幅 (mm)</label><input id="tabWidth" type="number" step="0.5" value="3" inputmode="decimal" /></div>
     </div>
     <div style="font-size:.78rem;color:var(--muted);margin-top:4px">タブ：外形の切断を数か所とぎらせて、切り抜いた部品が落下・ずれ・飛散しないよう板に繋ぎます（後で折って外す）。プレビューではオレンジの線が繋ぎ位置です。</div>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+      <label>⤴ リードイン／リードアウト（ピアス＝穿孔をスクラップ側に逃がして、部品をきれいに切り始め・切り終わります）</label>
+      <div class="grid-3">
+        <div><label for="ldT">板厚 (mm)</label><input id="ldT" type="number" step="0.1" inputmode="decimal" value="6" /></div>
+        <div><label for="ldType">リードイン方式</label><select id="ldType"><option value="arc">円弧（接線で進入・おすすめ）</option><option value="line45">直線（45°で進入）</option><option value="line90">直線（直角に進入）</option><option value="none">なし（輪郭上でピアス）</option></select></div>
+        <div><label for="ldLen">リードイン長さ／半径 (mm)（空欄=自動）</label><input id="ldLen" type="number" step="0.1" inputmode="decimal" placeholder="自動（板厚×1.2）" /></div>
+        <div><label for="ldOut">リードアウト</label><select id="ldOut"><option value="on">ON</option><option value="off">OFF</option></select></div>
+        <div><label for="ldOutType">リードアウト方式</label><select id="ldOutType"><option value="same">リードインと同じ</option><option value="arc">円弧</option><option value="line45">直線（45°）</option><option value="line90">直線（直角）</option></select></div>
+        <div><label for="ldOutLen">リードアウト長さ (mm)（空欄=リードインと同じ）</label><input id="ldOutLen" type="number" step="0.1" inputmode="decimal" placeholder="リードインと同じ" /></div>
+        <div><label for="ldOverlap">重ね切り (mm)（閉じた輪郭の終点を少し重ねる）</label><input id="ldOverlap" type="number" step="0.1" inputmode="decimal" value="1" /></div>
+        <div><label for="ldStart">切断開始位置</label><select id="ldStart"><option value="auto">自動（長い直線の中央＝角を避ける）</option><option value="origin">図形の始点</option></select></div>
+        <div><label for="ldSlow">小さい穴の送り率 (%)</label><input id="ldSlow" type="number" step="5" inputmode="numeric" value="70" /></div>
+      </div>
+      <div style="font-size:.78rem;color:var(--muted);margin-top:6px">外形のリードインは部品の外側、穴は穴の内側（どちらもスクラップ側）から入ります。穴が小さいときは、長さを自動で縮めます（直径が板厚の2.5倍未満の穴は、送りも「小さい穴の送り率」に下げます）。リードインが形にぶつかるときは縮め、それでも無理なら省略して警告します。タブがあるときは、タブで分かれた切断ごとに付きます。プレビューの紫の線がリードイン／アウト、○がピアス位置です。</div>
+    </div>
     <div class="row-actions">
       <button id="genGcodeBtn" type="button">⚙️ Gコードを生成する</button>
       <button id="copyGcodeBtn" class="secondary" type="button">コピー</button>
@@ -1096,7 +1111,8 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const tabs = tabCfg();
     let islandCount = 0, bridgeCount = 0;
     const warn = [];
-    const job = buildJob(warn);
+    const job = buildJob(warn), lead = leadCfg();
+    if (!state.lock) job.parts.forEach((p) => p.contours.forEach((c) => { c.plan = planContour(c, lead, tabs, warn, job.parts.length > 1 ? `[${p.pt.name}] ` : ""); }));
     $("warnBox").innerHTML = [...new Set(warn)].map((w) => `⚠️ ${w}`).join("<br>");
 
     const all = [{ x: 0, y: 0 }];
@@ -1206,13 +1222,19 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       }
       if (job.hasKerf) { strokeSegs(p.outline, "#22c55e", 2.5); p.freeCuts.forEach((f) => strokeSegs(f, "#22c55e", 2.5)); }
       p.contours.forEach((c) => {
-        const st = toScreen(c.segs[0].x1, c.segs[0].y1);
+        const pc0 = c.plan && c.plan.pieces[0], g0 = pc0 && pc0.pre.length ? pc0.pre[0] : c.segs[0];
+        const st = toScreen(g0.x1, g0.y1);
         rapid(cur, st);
-        const g0 = c.segs[0], tg = segTan(g0, false);
+        const tg = segTan(g0, false);
         ctx.save(); ctx.translate(st.sx, st.sy); ctx.rotate(Math.atan2(-tg.y, tg.x)); ctx.fillStyle = "#e2e8f0";
         ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(5, -5.5); ctx.lineTo(5, 5.5); ctx.closePath(); ctx.fill(); ctx.restore();
         if (!c.outer) strokeSegs(c.segs, "#22c55e", 2);
         if (c.outer && tabs.n > 0) { const ts = tabSplit(c.segs, tabs.n, tabs.w); if (ts) ts.gaps.forEach((gp) => strokeSegs(gp, "#f97316", 5)); }
+        if (c.plan) c.plan.pieces.forEach((pc) => {                       // リードイン／アウト（紫）とピアス位置（○）
+          strokeSegs(pc.pre, "#e879f9", 2.5); strokeSegs(pc.post, "#e879f9", 2.5);
+          const q = pc.pre.length ? pc.pre[0] : pc.body[0], t = toScreen(q.x1, q.y1);
+          ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(t.sx, t.sy, 4.5, 0, Math.PI * 2); ctx.stroke();
+        });
         cur = st;
       });
       if (job.parts.length > 1) {
@@ -1250,12 +1272,14 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const warn = [];
     const feed = Math.max(100, parseNumInput($("feedRate")) || 1800);
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
-    const job = buildJob(warn), tb = tabCfg();
+    const job = buildJob(warn), tb = tabCfg(), lead = leadCfg();
+    job.parts.forEach((p) => p.contours.forEach((c) => { c.plan = planContour(c, lead, tb, warn, job.parts.length > 1 ? `[${p.pt.name}] ` : ""); }));
     const lines = [
-      "; Generated by SnapCAM Proto v0.17.0",
+      "; Generated by SnapCAM Proto v0.18.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}, Outer: ${$("dirOuter").value}, Holes: ${$("dirHole").value}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       ...(tb.n > 0 ? [`; Tabs: ${tb.n} per outline x ${tb.w}mm`] : []),
+      `; Lead-in: ${lead.type}${lead.type !== "none" ? " L" + round3(lead.L) : ""}, Lead-out: ${lead.out ? lead.outType + " L" + round3(lead.outL) + " overlap " + lead.overlap : "off"}, thickness ${lead.t}mm`,
       "G21 ; Millimeter units", "G90 ; Absolute positioning", "G17 G94",
       "M5  ; Torch OFF", "G0 X0.000 Y0.000"
     ];
@@ -1265,9 +1289,11 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       lines.push("", `; ===== Part ${p.pi + 1}: ${nm} (offset X${roundNum(p.pt.ox || 0)} Y${roundNum(p.pt.oy || 0)}) =====`);
       p.contours.forEach((c) => {
         lines.push("", `; --- ${c.label} ---`);
-        const ts = c.outer ? tabSplit(c.segs, tb.n, tb.w) : null;
-        if (!ts) { emitContour(lines, c.segs, pierce, feed); return; }
-        ts.kept.forEach((k, i) => { lines.push(`; tab piece ${i + 1}/${ts.kept.length}`); emitContour(lines, k, pierce, feed); });
+        const pl = c.plan, n = pl.pieces.length;
+        pl.pieces.forEach((pc, i) => {
+          lines.push(`; ${n > 1 ? `tab piece ${i + 1}/${n}: ` : ""}lead-in ${pc.pre.length ? lead.type : "none"} / lead-out ${pc.post.length ? lead.outType : "off"}${pc.ov.length ? " + overlap" : ""}`);
+          emitContour(lines, [...pc.pre, ...pc.body, ...pc.ov, ...pc.post], pierce, feed * pl.slow);
+        });
       });
     });
     lines.push("", "; --- End of Job ---", "G0 X0.000 Y0.000", "M2 ; Program End");
@@ -2666,6 +2692,83 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     $("statusMsg").textContent = `✅ 「${name}.gcode」として保存しました（端末のダウンロード先を確認してください）。`;
+  });
+
+  /* ---------- リードイン／リードアウト ---------- */
+  const leadCfg = () => {
+    const t = numOr("ldT", 6), type = $("ldType").value, auto = Math.min(10, Math.max(3, 1.2 * t));
+    const L = parseNumInput($("ldLen")) > 0 ? parseNumInput($("ldLen")) : auto;
+    return {
+      t, type, L, out: $("ldOut").value === "on",
+      outType: $("ldOutType").value === "same" ? (type === "none" ? "arc" : type) : $("ldOutType").value,
+      outL: parseNumInput($("ldOutLen")) > 0 ? parseNumInput($("ldOutLen")) : L,
+      overlap: Math.max(0, numOr("ldOverlap", 1)), startAuto: $("ldStart").value === "auto", slow: numOr("ldSlow", 70)
+    };
+  };
+  // 閉じた輪郭を、最も長い直線の中央から切り始めるよう並べ替える（角でのピアスを避ける）
+  function autoStart(segs, minLen) {
+    const lens = segs.map(segLenOf), tot = lens.reduce((t, v) => t + v, 0);
+    let bi = -1, bl = 0;
+    lens.forEach((l, i) => { if (segs[i].t === "L" && l > bl) { bl = l; bi = i; } });
+    if (bi < 0 || bl < minLen) return segs;
+    const s0 = lens.slice(0, bi).reduce((t, v) => t + v, 0) + bl / 2;
+    return pathSlice(segs, lens, s0, tot).concat(pathSlice(segs, lens, 0, s0));
+  }
+  // 点Pで接線Tに接続するリードイン。Nsはスクラップ側の法線
+  function leadIn(P, T, Ns, type, L) {
+    if (type === "arc") {
+      const C = P2(P.x + Ns.x * L, P.y + Ns.y * L), u = P2(-Ns.x, -Ns.y), ccw = u.x * T.y - u.y * T.x > 0;
+      const S = ccw ? P2(C.x + L * u.y, C.y - L * u.x) : P2(C.x - L * u.y, C.y + L * u.x);
+      return [mkA(S, P, C, !ccw)];
+    }
+    const a = type === "line45" ? Math.PI / 4 : Math.PI / 2;
+    return [mkL(P2(P.x - T.x * L * Math.cos(a) + Ns.x * L * Math.sin(a), P.y - T.y * L * Math.cos(a) + Ns.y * L * Math.sin(a)), P)];
+  }
+  // 点Qから接線方向に出て、スクラップ側へ離れるリードアウト（リードインの鏡像）
+  function leadOut(Q, T, Ns, type, L) {
+    if (type === "arc") {
+      const C = P2(Q.x + Ns.x * L, Q.y + Ns.y * L), u = P2(-Ns.x, -Ns.y), ccw = u.x * T.y - u.y * T.x > 0;
+      const E = ccw ? P2(C.x - L * u.y, C.y + L * u.x) : P2(C.x + L * u.y, C.y - L * u.x);
+      return [mkA(Q, E, C, !ccw)];
+    }
+    const a = type === "line45" ? Math.PI / 4 : Math.PI / 2;
+    return [mkL(Q, P2(Q.x + T.x * L * Math.cos(a) + Ns.x * L * Math.sin(a), Q.y + T.y * L * Math.cos(a) + Ns.y * L * Math.sin(a)))];
+  }
+  // 1つの輪郭の切断計画（タブで分かれた切断ごと：リードイン＋本体＋重ね切り＋リードアウト）
+  function planContour(c, cfg, tabs, warn, nm) {
+    const segs0 = c.segs, poly = sampleSegs(segs0, 6), area = polyArea(poly);
+    const scrapLeft = c.outer ? area < 0 : area > 0;                 // スクラップ側＝外形は外側、穴は内側
+    const per = segs0.reduce((t, g) => t + segLenOf(g), 0), inr = (2 * Math.abs(area)) / Math.max(per, 1e-9);
+    const nrm = (T) => (scrapLeft ? P2(-T.y, T.x) : P2(T.y, -T.x));
+    let L = cfg.L, Lo = cfg.outL;
+    if (!c.outer) { const cap = Math.max(0.9, 0.5 * inr); L = Math.min(L, cap); Lo = Math.min(Lo, cap); }
+    const slow = !c.outer && cfg.slow > 0 && 2 * inr < 2.5 * cfg.t ? cfg.slow / 100 : 1;
+    const ts = c.outer ? tabSplit(segs0, tabs.n, tabs.w) : null, closed = !ts;
+    const bodies = ts ? ts.kept : [cfg.startAuto ? autoStart(segs0, Math.max(6, 2 * L)) : segs0];
+    const ok = (seg, skipFirst) => { const pts = sampleSegs(seg, 8); return pts.filter((_, i) => (skipFirst ? i > 0 : i < pts.length - 1)).every((p) => pip(p, poly) !== c.outer); };
+    const pieces = bodies.map((body) => {
+      const P0 = P2(body[0].x1, body[0].y1), T0 = segTan(body[0], false);
+      let pre = [], ov = [], post = [];
+      if (cfg.type !== "none") {
+        if (!c.outer && inr < 1.5) warn.push(`${nm}${c.label}: 穴が小さいためリードインを付けられません（輪郭上でピアスします）`);
+        else {
+          for (let k = 0, l = L; k < 3 && !pre.length; k++, l /= 2) { const cand = leadIn(P0, T0, nrm(T0), cfg.type, l); if (ok(cand, false)) pre = cand; }
+          if (!pre.length) warn.push(`${nm}${c.label}: リードインが形に干渉するため省略しました（輪郭上でピアスします）`);
+        }
+      }
+      if (cfg.out) {
+        if (closed && cfg.overlap > 0) { const lens = body.map(segLenOf), Lb = lens.reduce((t, v) => t + v, 0); ov = pathSlice(body, lens, 0, Math.min(cfg.overlap, Lb * 0.2)); }
+        const tail = ov.length ? ov : body, last = tail[tail.length - 1], Q = P2(last.x2, last.y2), Tq = segTan(last, true);
+        if (c.outer || inr >= 1.5) for (let k = 0, l = Lo; k < 3 && !post.length; k++, l /= 2) { const cand = leadOut(Q, Tq, nrm(Tq), cfg.outType, l); if (ok(cand, true)) post = cand; }
+        if (!post.length) warn.push(`${nm}${c.label}: リードアウトが形に干渉するか小さすぎるため省略しました`);
+      }
+      return { pre, body, ov, post };
+    });
+    return { pieces, slow, scrapLeft, inr };
+  }
+  ["ldT", "ldType", "ldLen", "ldOut", "ldOutType", "ldOutLen", "ldOverlap", "ldStart", "ldSlow"].forEach((id) => {
+    const f = () => { drawPreview(); if ($("gcodeOutput").value) generateGCode(); };
+    $(id).addEventListener("input", f); $(id).addEventListener("change", f);
   });
 
   /* ---------- AI解析（検算つき・誤りがあればAIに再確認） ---------- */
