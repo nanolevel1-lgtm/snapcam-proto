@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.16.0</title>
+<title>SnapCAM Proto v0.17.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -48,6 +48,7 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 .font-item{padding:8px 10px;border-bottom:1px solid #1e293b;cursor:pointer}
 .font-item.sel{background:#14532d;outline:2px solid #22c55e;outline-offset:-2px}
 .font-item .nm{font-size:.74rem;color:var(--muted)}
+.font-item .tg{color:#7dd3fc}
 .font-item .sm{font-size:26px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f8fafc}
 button:disabled{opacity:.45;cursor:not-allowed}
 canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
@@ -62,7 +63,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.16.0</h1>
+    <h1>SnapCAM Proto v0.17.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -326,13 +327,21 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
         <input id="txtFont" type="hidden" value="sys-gothicB" />
       </div>
       <div id="fontSel" style="margin-top:8px;font-size:.88rem">選択中の書体: 端末標準 ゴシック（太字）</div>
+      <div class="grid-3" style="margin-top:8px">
+        <div><label for="fontWeight">太さ</label><select id="fontWeight"><option value="0">書体の標準の太さ</option><option value="300">細め (300)</option><option value="400">標準 (400)</option><option value="500">中太 (500)</option><option value="700">太字 (700)</option><option value="900">極太 (900)</option></select></div>
+        <div><label for="fontSlant">斜め（傾き）</label><select id="fontSlant"><option value="0">傾けない</option><option value="8">少し斜め (8°)</option><option value="12">斜め (12°)</option><option value="16">強く斜め (16°)</option><option value="20">特に強く (20°)</option></select></div>
+        <div><label for="fontBold">太らせる（擬似）</label><select id="fontBold"><option value="0">そのまま</option><option value="2">少し太らせる</option><option value="4">太らせる</option><option value="7">かなり太らせる</option></select></div>
+      </div>
+      <div id="fontPreview" style="margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);min-height:64px;overflow:hidden"></div>
+      <div id="fontPreviewMsg" style="font-size:.78rem;color:var(--muted);min-height:1.1em"></div>
       <details id="fontDetails" style="margin-top:6px">
-        <summary style="cursor:pointer;font-weight:700;color:#7dd3fc">🔠 書体を選ぶ（約65種類・見本つき。外部の Google Fonts を使います）</summary>
+        <summary style="cursor:pointer;font-weight:700;color:#7dd3fc">🔠 書体を選ぶ（約100種類。各書体の形で見本を表示）</summary>
         <div style="margin-top:8px">
-          <div class="grid-2"><div><label for="fontFilter">絞り込み</label><select id="fontFilter"><option value="all">すべて</option><option value="jp">日本語（かな・漢字）対応</option><option value="en">欧文のみ（英数字）</option><option value="stencil">ステンシル系（島落ちしにくい）</option><option value="bold">太字・極太</option><option value="deco">デザイン系（ポップ・手書き・ドット）</option></select></div></div>
+          <div class="grid-2"><div><label for="fontFilter">分類</label><select id="fontFilter"><option value="all">すべて</option><option value="jp">日本語（かな・漢字）対応</option><option value="en">欧文のみ（英数字）</option><option value="stencil">ステンシル系（島落ちしにくい）</option><option value="bold">太字・極太</option><option value="deco">デザイン系（ポップ・手書き・ドット・装飾）</option></select></div>
+            <div style="display:flex;align-items:flex-end"><button id="fontRetryBtn" type="button" class="secondary">🔄 取得できなかった書体を再試行</button></div></div>
           <div id="fontList" class="font-list"></div>
           <div id="fontMsg" class="status" style="min-height:1.2em"></div>
-          <div style="font-size:.78rem;color:var(--muted)">見本は「文字」欄に入力した文字で表示されます。通信が必要です（見本が出ないときは、電波を確認してください）。線が細い書体は、カーフ幅より細いと切れません。太字がおすすめです。</div>
+          <div style="font-size:.78rem;color:var(--muted)">見本は、「文字」欄に入力した文字（空欄なら「切り文字 ABC 1」）を、各書体の形で表示します。外部の Google Fonts から取得するため通信が必要です。各行に「✓取得済み／読み込み中／✗取得できません」を表示します（取得できない行は標準の書体で表示され、本物の見本ではありません）。欧文のみの書体は、日本語の部分が標準の書体になります。⚠が付く書体は、細い線や中抜きがあり、切断に不向きなことがあります。</div>
         </div>
       </details>
     </div>
@@ -387,8 +396,10 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     <div class="row-actions">
       <button id="genGcodeBtn" type="button">⚙️ Gコードを生成する</button>
       <button id="copyGcodeBtn" class="secondary" type="button">コピー</button>
+        <button id="saveGcodeBtn" class="ok-btn" type="button">💾 .gcode で保存</button>
     </div>
-    <div style="margin-top:12px"><label for="gcodeOutput">生成Gコード</label><textarea id="gcodeOutput" readonly placeholder="ここにGコードが出力されます"></textarea></div>
+    <div class="grid-2" style="margin-top:8px"><div><label for="gcodeName">保存するファイル名（拡張子 .gcode は自動で付きます）</label><input id="gcodeName" type="text" value="snapcam" /></div></div>
+      <div style="margin-top:12px"><label for="gcodeOutput">生成Gコード</label><textarea id="gcodeOutput" readonly placeholder="ここにGコードが出力されます"></textarea></div>
   </div>
 </div>
 
@@ -1241,7 +1252,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
     const job = buildJob(warn), tb = tabCfg();
     const lines = [
-      "; Generated by SnapCAM Proto v0.16.0",
+      "; Generated by SnapCAM Proto v0.17.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}, Outer: ${$("dirOuter").value}, Holes: ${$("dirHole").value}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       ...(tb.n > 0 ? [`; Tabs: ${tb.n} per outline x ${tb.w}mm`] : []),
@@ -1990,18 +2001,22 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (far === 0) return loop;
     return rdp(loop.slice(0, far + 1), tol).slice(0, -1).concat(rdp(loop.slice(far).concat([loop[0]]), tol).slice(0, -1));
   }
-  function makeTextPart(text, fontKey, heightMm, stencil) {
-    const { fam: family, w: weight } = fontEntry(fontKey);
+  function makeTextPart(text, fontKey, heightMm, stencil, fi) {
+    const E = fontEntry(fontKey), family = (fi && fi.family) || E.fam, weight = (fi && fi.weight) || E.w, sk = Math.tan((((fi && fi.slant) || 0) * Math.PI) / 180), boldPct = (fi && fi.bold) || 0;
     const cv = document.createElement("canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
     let fs = 300;
     const fnt = () => `${weight} ${fs}px ${family}`;
     ctx.font = fnt();
     let tw = ctx.measureText(text).width;
     if (tw * fs * 1.7 > 3.5e6) { fs = Math.max(40, Math.floor(fs * Math.sqrt(3.5e6 / (tw * fs * 1.7)))); ctx.font = fnt(); tw = ctx.measureText(text).width; }
-    const cap = ctx.measureText("H").actualBoundingBoxAscent || fs * 0.72, pad = 8, W = Math.ceil(tw) + pad * 2, H = Math.ceil(fs * 1.5) + pad * 2;
+    const cap = ctx.measureText("H").actualBoundingBoxAscent || fs * 0.72, bpx = (fs * boldPct) / 100, pad = 8 + Math.ceil(bpx), padL = pad + Math.ceil(sk * fs * 0.4);
+    const W = Math.ceil(tw + sk * fs * 1.1) + padL + pad, H = Math.ceil(fs * 1.5) + pad * 2, base = pad + Math.round(fs * 1.15);
     cv.width = W; cv.height = H;
     ctx.font = fnt(); ctx.fillStyle = "#000"; ctx.textBaseline = "alphabetic";
-    ctx.fillText(text, pad, pad + Math.round(fs * 1.15));
+    ctx.setTransform(1, 0, -sk, 1, sk * base, 0);                        // 斜め（傾き）
+    if (bpx > 0) { ctx.lineWidth = bpx; ctx.lineJoin = "round"; ctx.strokeStyle = "#000"; ctx.strokeText(text, padL, base); }   // 擬似的に太らせる
+    ctx.fillText(text, padL, base);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     const d = ctx.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
     for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
     const scale = heightMm / cap, tol = Math.max(0.35, 0.04 / scale);
@@ -2030,14 +2045,16 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (!(hmm > 0)) return say("文字の高さ(mm)を0より大きい値で入力してください。", true);
     try {
       let fk = $("txtFont").value, note = "";
+      const fi = { slant: Number($("fontSlant").value) || 0, bold: Number($("fontBold").value) || 0 };
       const entry = fontEntry(fk);
       if (!entry.sys) {
         $("txtMsg").textContent = `⏳ 書体「${entry.name}」を読み込んでいます…`;
-        try { await ensureFont(entry, text); }
+        try { const r0 = await ensureFont(entry, text); Object.assign(fi, r0); if (r0.fallbackWeight) note += "（この書体は選んだ太さに未対応のため、標準の太さで作りました）"; }
         catch (e) { note = `（書体「${entry.name}」を読み込めなかったため、端末標準のゴシックで作りました。通信を確認してください）`; fk = "sys-gothicB"; }
       }
+      if (entry.sys) fi.weight = effWeight(entry);
       const stencil = $("txtStencil").checked ? { bridgeMm: parseNumInput($("txtBridge")) > 0 ? parseNumInput($("txtBridge")) : 2.5, plate: readPlate() } : null;
-      const r = makeTextPart(text, fk, hmm, stencil);
+      const r = makeTextPart(text, fk, hmm, stencil, fi);
       placeNewPart(r.part);
       if (stencil) {
         setMatView(true);
@@ -2426,124 +2443,230 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 
   /* ---------- 書体（外部 Google Fonts ＋ 端末標準） ---------- */
   const SYS_JP = '"Noto Sans JP","Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic",Meiryo,sans-serif';
+  const wList = (t) => { if (!t) return []; if (t.includes("-")) { const [x, y] = t.split("-").map(Number), r = []; for (let w = x; w <= y; w += 100) r.push(w); return r; } return t.split(",").map(Number); };
+  // [id, 表示名, Google Fontsの名前, CSS名, 標準の太さ, 分類(jp=日本語/en=欧文のみ/stencil/bold/deco), 選べる太さ, 切断時の注意]
   const EXT = [
-    ["NotoSansJP900", "Noto Sans JP 極太ゴシック", "Noto+Sans+JP:wght@900", "Noto Sans JP", 900, "jp bold"],
-    ["MPLUS1p900", "M PLUS 1p 極太ゴシック", "M+PLUS+1p:wght@900", "M PLUS 1p", 900, "jp bold"],
-    ["MPLUSR1c900", "M PLUS Rounded 1c 丸ゴ極太", "M+PLUS+Rounded+1c:wght@900", "M PLUS Rounded 1c", 900, "jp bold"],
-    ["ZenMaru900", "Zen Maru Gothic 丸ゴ極太", "Zen+Maru+Gothic:wght@900", "Zen Maru Gothic", 900, "jp bold"],
-    ["KosugiMaru", "小杉丸ゴシック", "Kosugi+Maru", "Kosugi Maru", 400, "jp"],
-    ["SawarabiGothic", "さわらびゴシック", "Sawarabi+Gothic", "Sawarabi Gothic", 400, "jp"],
-    ["DelaGothic", "Dela Gothic One 極太", "Dela+Gothic+One", "Dela Gothic One", 400, "jp bold deco"],
-    ["RocknRoll", "RocknRoll One", "RocknRoll+One", "RocknRoll One", 400, "jp bold deco"],
-    ["Reggae", "Reggae One", "Reggae+One", "Reggae One", 400, "jp bold deco"],
-    ["Rampart", "Rampart One（縁取り風）", "Rampart+One", "Rampart One", 400, "jp deco"],
-    ["DotGothic16", "DotGothic16（ドット）", "DotGothic16", "DotGothic16", 400, "jp deco"],
-    ["HachiMaru", "はちまるポップ", "Hachi+Maru+Pop", "Hachi Maru Pop", 400, "jp deco"],
-    ["MochiyPop", "モッチーポップ", "Mochiy+Pop+One", "Mochiy Pop One", 400, "jp bold deco"],
-    ["PottaOne", "ポッタワン（筆）", "Potta+One", "Potta One", 400, "jp bold deco"],
-    ["Stick", "スティック", "Stick", "Stick", 400, "jp deco"],
-    ["YuseiMagic", "油性マジック", "Yusei+Magic", "Yusei Magic", 400, "jp deco"],
-    ["ZenKurenaido", "禅クレナイド", "Zen+Kurenaido", "Zen Kurenaido", 400, "jp deco"],
-    ["ZenAntique", "禅アンティーク", "Zen+Antique", "Zen Antique", 400, "jp"],
-    ["KaiseiDecol", "解星デコール", "Kaisei+Decol:wght@700", "Kaisei Decol", 700, "jp deco"],
-    ["ShipporiMincho", "しっぽり明朝（太）", "Shippori+Mincho:wght@800", "Shippori Mincho", 800, "jp bold"],
-    ["NotoSerifJP900", "Noto Serif JP 明朝極太", "Noto+Serif+JP:wght@900", "Noto Serif JP", 900, "jp bold"],
-    ["SawarabiMincho", "さわらび明朝", "Sawarabi+Mincho", "Sawarabi Mincho", 400, "jp"],
-    ["ZenOldMincho900", "禅オールド明朝（太）", "Zen+Old+Mincho:wght@900", "Zen Old Mincho", 900, "jp bold"],
-    ["BIZUDPGothic700", "BIZ UDPゴシック（太）", "BIZ+UDPGothic:wght@700", "BIZ UDPGothic", 700, "jp bold"],
-    ["KiwiMaru500", "キウイ丸", "Kiwi+Maru:wght@500", "Kiwi Maru", 500, "jp"],
-    ["TrainOne", "トレイン・ワン", "Train+One", "Train One", 400, "jp bold deco"],
-    ["Yomogi", "よもぎ（手書き）", "Yomogi", "Yomogi", 400, "jp deco"],
-    ["HinaMincho", "ひな明朝", "Hina+Mincho", "Hina Mincho", 400, "jp"],
-    ["NewTegomin", "ニュー手ごみん", "New+Tegomin", "New Tegomin", 400, "jp"],
-    ["KaiseiTokumin", "解星特ミン（太）", "Kaisei+Tokumin:wght@800", "Kaisei Tokumin", 800, "jp bold"],
-    ["AllertaStencil", "Allerta Stencil", "Allerta+Stencil", "Allerta Stencil", 400, "en stencil"],
-    ["StardosStencil", "Stardos Stencil（太）", "Stardos+Stencil:wght@700", "Stardos Stencil", 700, "en stencil bold"],
-    ["BlackOpsOne", "Black Ops One", "Black+Ops+One", "Black Ops One", 400, "en stencil bold"],
-    ["SairaStencil", "Saira Stencil One", "Saira+Stencil+One", "Saira Stencil One", 400, "en stencil"],
-    ["EmblemaOne", "Emblema One", "Emblema+One", "Emblema One", 400, "en stencil deco bold"],
-    ["Anton", "Anton", "Anton", "Anton", 400, "en bold"],
-    ["BebasNeue", "Bebas Neue", "Bebas+Neue", "Bebas Neue", 400, "en bold"],
-    ["Oswald700", "Oswald（太）", "Oswald:wght@700", "Oswald", 700, "en bold"],
-    ["Roboto900", "Roboto Black", "Roboto:wght@900", "Roboto", 900, "en bold"],
-    ["ArchivoBlack", "Archivo Black", "Archivo+Black", "Archivo Black", 400, "en bold"],
-    ["AlfaSlabOne", "Alfa Slab One", "Alfa+Slab+One", "Alfa Slab One", 400, "en bold"],
-    ["RubikMonoOne", "Rubik Mono One", "Rubik+Mono+One", "Rubik Mono One", 400, "en bold"],
-    ["RussoOne", "Russo One", "Russo+One", "Russo One", 400, "en bold"],
-    ["Righteous", "Righteous", "Righteous", "Righteous", 400, "en deco"],
-    ["Orbitron900", "Orbitron（太）", "Orbitron:wght@900", "Orbitron", 900, "en deco bold"],
-    ["Audiowide", "Audiowide", "Audiowide", "Audiowide", 400, "en deco"],
-    ["PermanentMarker", "Permanent Marker", "Permanent+Marker", "Permanent Marker", 400, "en deco"],
-    ["Lobster", "Lobster", "Lobster", "Lobster", 400, "en deco"],
-    ["Pacifico", "Pacifico", "Pacifico", "Pacifico", 400, "en deco"],
-    ["Bangers", "Bangers", "Bangers", "Bangers", 400, "en deco bold"],
-    ["Fredoka700", "Fredoka（太）", "Fredoka:wght@700", "Fredoka", 700, "en bold"],
-    ["Chango", "Chango", "Chango", "Chango", 400, "en deco bold"],
-    ["TitanOne", "Titan One", "Titan+One", "Titan One", 400, "en deco bold"],
-    ["PassionOne", "Passion One", "Passion+One", "Passion One", 400, "en bold"],
-    ["Teko700", "Teko（太）", "Teko:wght@700", "Teko", 700, "en bold"],
-    ["FjallaOne", "Fjalla One", "Fjalla+One", "Fjalla One", 400, "en bold"],
-    ["Playfair900", "Playfair Display（太）", "Playfair+Display:wght@900", "Playfair Display", 900, "en bold"],
-    ["AbrilFatface", "Abril Fatface", "Abril+Fatface", "Abril Fatface", 400, "en bold"],
-    ["Cinzel900", "Cinzel（太）", "Cinzel:wght@900", "Cinzel", 900, "en bold"],
-    ["Rye", "Rye", "Rye", "Rye", 400, "en deco"],
-    ["Bungee", "Bungee", "Bungee", "Bungee", 400, "en deco bold"]
+    ["YujiSyuku", "Yuji Syuku（筆・明朝系）", "Yuji+Syuku", "Yuji Syuku", 400, "jp deco", "", ""],
+    ["ShipporiAntique", "しっぽりアンチック", "Shippori+Antique", "Shippori Antique", 400, "jp", "", ""],
+    ["Chokokutai", "Chokokutai（彫刻体）", "Chokokutai", "Chokokutai", 400, "jp deco bold", "", ""],
+    ["CherryBomb", "Cherry Bomb One（ポップ）", "Cherry+Bomb+One", "Cherry Bomb One", 400, "jp bold deco", "", ""],
+    ["MaShanZheng", "Ma Shan Zheng（筆）", "Ma+Shan+Zheng", "Ma Shan Zheng", 400, "deco", "", "漢字・英数のみ。ひらがな・カタカナは出ません"],
+    ["DelaGothic", "Dela Gothic One（極太）", "Dela+Gothic+One", "Dela Gothic One", 400, "jp bold deco", "", ""],
+    ["KaiseiDecol", "Kaisei Decol", "Kaisei+Decol", "Kaisei Decol", 700, "jp deco", "400,500,700", ""],
+    ["PottaOne", "Potta One（筆）", "Potta+One", "Potta One", 400, "jp bold deco", "", ""],
+    ["Rampart", "Rampart One（縁取り風）", "Rampart+One", "Rampart One", 400, "jp deco", "", "縁取り風で細い線があり、切断に不向きなことがあります"],
+    ["TrainOne", "Train One", "Train+One", "Train One", 400, "jp bold deco", "", ""],
+    ["Reggae", "Reggae One", "Reggae+One", "Reggae One", 400, "jp bold deco", "", ""],
+    ["MetalMania", "Metal Mania", "Metal+Mania", "Metal Mania", 400, "en deco", "", ""],
+    ["ArchivoBlack", "Archivo Black", "Archivo+Black", "Archivo Black", 400, "en bold", "", ""],
+    ["GaMaamli", "Ga Maamli", "Ga+Maamli", "Ga Maamli", 400, "en deco", "", ""],
+    ["BlackOpsOne", "Black Ops One（ステンシル）", "Black+Ops+One", "Black Ops One", 400, "en stencil bold", "", ""],
+    ["LobsterTwo", "Lobster Two", "Lobster+Two", "Lobster Two", 700, "en deco", "400,700", ""],
+    ["Anton", "Anton", "Anton", "Anton", 400, "en bold", "", ""],
+    ["LibreBodoni", "Libre Bodoni", "Libre+Bodoni", "Libre Bodoni", 700, "en bold", "400-700", ""],
+    ["LibreBaskerville", "Libre Baskerville（Baskerville系）", "Libre+Baskerville", "Libre Baskerville", 700, "en bold", "400,700", ""],
+    ["DancingScript", "Dancing Script", "Dancing+Script", "Dancing Script", 700, "en deco", "400-700", ""],
+    ["DMSerifDisplay", "DM Serif Display", "DM+Serif+Display", "DM Serif Display", 400, "en bold", "", ""],
+    ["Bungee", "Bungee", "Bungee", "Bungee", 400, "en deco bold", "", ""],
+    ["AlfaSlabOne", "Alfa Slab One", "Alfa+Slab+One", "Alfa Slab One", 400, "en bold", "", ""],
+    ["Pacifico", "Pacifico", "Pacifico", "Pacifico", 400, "en deco", "", ""],
+    ["Kenia", "Kenia", "Kenia", "Kenia", 400, "en deco", "", "中抜き・細い線があり、切断に不向きなことがあります"],
+    ["Monofett", "Monofett", "Monofett", "Monofett", 400, "en deco", "", "細い線・隙間が多く、切断に不向きなことがあります"],
+    ["ContrailOne", "Contrail One", "Contrail+One", "Contrail One", 400, "en deco", "", ""],
+    ["FasterOne", "Faster One", "Faster+One", "Faster One", 400, "en deco", "", "スピード線があり、切断に不向きなことがあります"],
+    ["TradeWinds", "Trade Winds", "Trade+Winds", "Trade Winds", 400, "en deco", "", ""],
+    ["BungeeInline", "Bungee Inline", "Bungee+Inline", "Bungee Inline", 400, "en deco bold", "", "内側の線が細く、切断に不向きです"],
+    ["UnifrakturCook", "UnifrakturCook", "UnifrakturCook", "UnifrakturCook", 700, "en deco", "", "細い線があります"],
+    ["FontdinerSwanky", "Fontdiner Swanky", "Fontdiner+Swanky", "Fontdiner Swanky", 400, "en deco", "", ""],
+    ["Shojumaru", "Shojumaru", "Shojumaru", "Shojumaru", 400, "en deco", "", ""],
+    ["Ranchers", "Ranchers", "Ranchers", "Ranchers", 400, "en deco bold", "", ""],
+    ["Boldonse", "Boldonse", "Boldonse", "Boldonse", 400, "en bold deco", "", ""],
+    ["Sancreek", "Sancreek", "Sancreek", "Sancreek", 400, "en deco", "", ""],
+    ["GasoekOne", "Gasoek One", "Gasoek+One", "Gasoek One", 400, "en bold deco", "", ""],
+    ["Kablammo", "Kablammo", "Kablammo", "Kablammo", 400, "en deco", "", ""],
+    ["Tourney", "Tourney", "Tourney", "Tourney", 800, "en deco bold", "100-900", ""],
+    ["Lemon", "Lemon", "Lemon", "Lemon", 400, "en deco bold", "", ""],
+    ["ClimateCrisis", "Climate Crisis", "Climate+Crisis", "Climate Crisis", 400, "en deco bold", "", "線が細い部分があります"],
+    ["Jaro", "Jaro", "Jaro", "Jaro", 400, "en bold", "", ""],
+    ["RubikWetPaint", "Rubik Wet Paint", "Rubik+Wet+Paint", "Rubik Wet Paint", 400, "en deco", "", "しずくの部分が細く、切断に不向きなことがあります"],
+    ["FascinateInline", "Fascinate Inline", "Fascinate+Inline", "Fascinate Inline", 400, "en deco", "", "内側の線が細く、切断に不向きです"],
+    ["Griffy", "Griffy", "Griffy", "Griffy", 400, "en deco", "", ""],
+    ["NotoSansJP", "Noto Sans JP（ゴシック）", "Noto+Sans+JP", "Noto Sans JP", 900, "jp bold", "100-900", ""],
+    ["MPLUS1p", "M PLUS 1p（ゴシック）", "M+PLUS+1p", "M PLUS 1p", 900, "jp bold", "100,300,400,500,700,800,900", ""],
+    ["MPLUSR1c", "M PLUS Rounded 1c（丸ゴ）", "M+PLUS+Rounded+1c", "M PLUS Rounded 1c", 900, "jp bold", "100,300,400,500,700,800,900", ""],
+    ["ZenMaru", "Zen Maru Gothic（丸ゴ）", "Zen+Maru+Gothic", "Zen Maru Gothic", 900, "jp bold", "300,400,500,700,900", ""],
+    ["KosugiMaru", "小杉丸ゴシック", "Kosugi+Maru", "Kosugi Maru", 400, "jp", "", ""],
+    ["SawarabiGothic", "さわらびゴシック", "Sawarabi+Gothic", "Sawarabi Gothic", 400, "jp", "", ""],
+    ["RocknRoll", "RocknRoll One", "RocknRoll+One", "RocknRoll One", 400, "jp bold deco", "", ""],
+    ["DotGothic16", "DotGothic16（ドット）", "DotGothic16", "DotGothic16", 400, "jp deco", "", "ドットの隙間が多く、切断に不向きなことがあります"],
+    ["HachiMaru", "はちまるポップ", "Hachi+Maru+Pop", "Hachi Maru Pop", 400, "jp deco", "", ""],
+    ["MochiyPop", "モッチーポップ", "Mochiy+Pop+One", "Mochiy Pop One", 400, "jp bold deco", "", ""],
+    ["Stick", "スティック", "Stick", "Stick", 400, "jp deco", "", ""],
+    ["YuseiMagic", "油性マジック", "Yusei+Magic", "Yusei Magic", 400, "jp deco", "", ""],
+    ["ZenKurenaido", "禅クレナイド", "Zen+Kurenaido", "Zen Kurenaido", 400, "jp deco", "", ""],
+    ["ZenAntique", "禅アンティーク", "Zen+Antique", "Zen Antique", 400, "jp", "", ""],
+    ["ShipporiMincho", "しっぽり明朝", "Shippori+Mincho", "Shippori Mincho", 800, "jp bold", "400,500,600,700,800", ""],
+    ["NotoSerifJP", "Noto Serif JP（明朝）", "Noto+Serif+JP", "Noto Serif JP", 900, "jp bold", "200-900", ""],
+    ["SawarabiMincho", "さわらび明朝", "Sawarabi+Mincho", "Sawarabi Mincho", 400, "jp", "", ""],
+    ["ZenOldMincho", "禅オールド明朝", "Zen+Old+Mincho", "Zen Old Mincho", 900, "jp bold", "400,500,600,700,900", ""],
+    ["BIZUDPGothic", "BIZ UDPゴシック", "BIZ+UDPGothic", "BIZ UDPGothic", 700, "jp bold", "400,700", ""],
+    ["KiwiMaru", "キウイ丸", "Kiwi+Maru", "Kiwi Maru", 500, "jp", "300,400,500", ""],
+    ["Yomogi", "よもぎ（手書き）", "Yomogi", "Yomogi", 400, "jp deco", "", ""],
+    ["HinaMincho", "ひな明朝", "Hina+Mincho", "Hina Mincho", 400, "jp", "", ""],
+    ["NewTegomin", "ニュー手ごみん", "New+Tegomin", "New Tegomin", 400, "jp", "", ""],
+    ["KaiseiTokumin", "解星特ミン", "Kaisei+Tokumin", "Kaisei Tokumin", 800, "jp bold", "400,500,700,800", ""],
+    ["AllertaStencil", "Allerta Stencil", "Allerta+Stencil", "Allerta Stencil", 400, "en stencil", "", ""],
+    ["StardosStencil", "Stardos Stencil", "Stardos+Stencil", "Stardos Stencil", 700, "en stencil bold", "400,700", ""],
+    ["SairaStencil", "Saira Stencil One", "Saira+Stencil+One", "Saira Stencil One", 400, "en stencil", "", ""],
+    ["EmblemaOne", "Emblema One", "Emblema+One", "Emblema One", 400, "en stencil deco bold", "", ""],
+    ["BebasNeue", "Bebas Neue", "Bebas+Neue", "Bebas Neue", 400, "en bold", "", ""],
+    ["Oswald", "Oswald", "Oswald", "Oswald", 700, "en bold", "200-700", ""],
+    ["Roboto", "Roboto", "Roboto", "Roboto", 900, "en bold", "100,300,400,500,700,900", ""],
+    ["RubikMonoOne", "Rubik Mono One", "Rubik+Mono+One", "Rubik Mono One", 400, "en bold", "", ""],
+    ["RussoOne", "Russo One", "Russo+One", "Russo One", 400, "en bold", "", ""],
+    ["Righteous", "Righteous", "Righteous", "Righteous", 400, "en deco", "", ""],
+    ["Orbitron", "Orbitron", "Orbitron", "Orbitron", 900, "en deco bold", "400-900", ""],
+    ["Audiowide", "Audiowide", "Audiowide", "Audiowide", 400, "en deco", "", ""],
+    ["PermanentMarker", "Permanent Marker", "Permanent+Marker", "Permanent Marker", 400, "en deco", "", ""],
+    ["Lobster", "Lobster", "Lobster", "Lobster", 400, "en deco", "", ""],
+    ["Bangers", "Bangers", "Bangers", "Bangers", 400, "en deco bold", "", ""],
+    ["Fredoka", "Fredoka", "Fredoka", "Fredoka", 700, "en bold", "300-700", ""],
+    ["Chango", "Chango", "Chango", "Chango", 400, "en deco bold", "", ""],
+    ["TitanOne", "Titan One", "Titan+One", "Titan One", 400, "en deco bold", "", ""],
+    ["PassionOne", "Passion One", "Passion+One", "Passion One", 400, "en bold", "", ""],
+    ["Teko", "Teko", "Teko", "Teko", 700, "en bold", "300-700", ""],
+    ["FjallaOne", "Fjalla One", "Fjalla+One", "Fjalla One", 400, "en bold", "", ""],
+    ["Playfair", "Playfair Display", "Playfair+Display", "Playfair Display", 900, "en bold", "400-900", ""],
+    ["AbrilFatface", "Abril Fatface", "Abril+Fatface", "Abril Fatface", 400, "en bold", "", ""],
+    ["Cinzel", "Cinzel", "Cinzel", "Cinzel", 900, "en bold", "400-900", ""],
+    ["Rye", "Rye", "Rye", "Rye", 400, "en deco", "", ""]
   ];
   const FONT_CAT = [
-    { id: "sys-gothicB", name: "端末標準 ゴシック（太字）", fam: SYS_JP, w: 700, tags: "jp bold", sys: true },
-    { id: "sys-gothic", name: "端末標準 ゴシック", fam: SYS_JP, w: 400, tags: "jp", sys: true },
-    { id: "sys-mincho", name: "端末標準 明朝", fam: '"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho","MS PMincho",serif', w: 400, tags: "jp", sys: true },
-    { id: "sys-mono", name: "端末標準 等幅（太字）", fam: 'ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace', w: 700, tags: "en bold", sys: true },
-    ...EXT.map(([id, name, q, fam, w, tags]) => ({ id: "g-" + id, name, q, fam: `"${fam}",${SYS_JP}`, css: fam, w, tags }))
+    ...EXT.map(([id, name, base, fam, w, tags, ws, note]) => ({ id: "g-" + id, name, base, css: fam, w, tags, ws: wList(ws), note })),
+    { id: "sys-gothicB", name: "端末標準 ゴシック（太字）", fam: SYS_JP, w: 700, tags: "jp bold", ws: [], sys: true, note: "" },
+    { id: "sys-gothic", name: "端末標準 ゴシック", fam: SYS_JP, w: 400, tags: "jp", ws: [], sys: true, note: "" },
+    { id: "sys-mincho", name: "端末標準 明朝", fam: '"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho","MS PMincho",serif', w: 400, tags: "jp", ws: [], sys: true, note: "端末に明朝体が無いとゴシックで表示されます" },
+    { id: "sys-mono", name: "端末標準 等幅（太字）", fam: 'ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace', w: 700, tags: "en bold", ws: [], sys: true, note: "" }
   ];
   const LEGACY = { gothicB: "sys-gothicB", gothic: "sys-gothic", mincho: "sys-mincho", mono: "sys-mono" };
-  const fontEntry = (key) => FONT_CAT.find((f) => f.id === (LEGACY[key] || key)) || FONT_CAT[0];
+  const fontEntry = (key) => FONT_CAT.find((f) => f.id === (LEGACY[key] || key)) || FONT_CAT.find((f) => f.id === "sys-gothicB");
+  const qFor = (e, w) => (e.ws.length > 1 ? `${e.base}:wght@${w}` : e.w !== 400 ? `${e.base}:wght@${e.w}` : e.base);
+  const effWeight = (e) => {
+    const want = Number($("fontWeight").value) || 0;
+    if (e.sys) return want || e.w;
+    return !want || e.ws.length < 2 ? e.w : e.ws.reduce((b, x) => (Math.abs(x - want) < Math.abs(b - want) ? x : b), e.ws[0]);
+  };
 
+  // Google Fonts から、指定した文字だけを含む小さなフォントを取得して FontFace として登録する
+  async function loadFace(q, fam, weight, chars) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+    let res;
+    try { res = await fetch(`https://fonts.googleapis.com/css2?family=${q}&text=${encodeURIComponent(chars)}&display=swap`, { signal: ctl.signal }); }
+    catch (e) { throw new Error(e.name === "AbortError" ? "時間切れ" : "通信できません"); }
+    finally { clearTimeout(t); }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const css = await res.text(), m = css.match(/url\(["']?([^"')]+)["']?\)/);
+    if (!m) throw new Error("フォントの場所が不明");
+    const face = new FontFace(fam, `url(${m[1]})`, { weight: String(weight) });
+    try { await face.load(); } catch (e) { throw new Error("フォント本体を取得できません"); }
+    document.fonts.add(face);
+  }
+  async function loadWithFallback(e, w, fam, chars) {          // 選んだ太さが無ければ、書体の標準の太さで取得する
+    try { await loadFace(qFor(e, w), fam, w, chars); return { w, fb: false }; }
+    catch (err) { if (w === e.w || e.ws.length < 2) throw err; await loadFace(qFor(e, e.w), fam, e.w, chars); return { w: e.w, fb: true }; }
+  }
+  let genN = 0;
+  async function ensureFont(entry, text) {                      // 切り文字を作る直前に、実際の文字を含むフォントを用意する
+    const chars = [...new Set([...text])].join(""), fam = `G${++genN}_${entry.id}`, r = await loadWithFallback(entry, effWeight(entry), fam, chars);
+    return { family: `"${fam}",${SYS_JP}`, weight: r.w, fallbackWeight: r.fb };
+  }
+
+  const TAGN = { jp: "日本語", en: "欧文のみ", stencil: "ステンシル", bold: "太字", deco: "デザイン" };
   const fontSampleText = () => ($("txtInput").value.trim() || "切り文字 ABC 123").slice(0, 10);
+  const fontState = {}, sampleQueue = [];
+  let sampleKey = "", sampleObs = null, sampleActive = 0;
+  function pumpSamples() { while (sampleActive < 5 && sampleQueue.length) { const job = sampleQueue.shift(); sampleActive++; job().finally(() => { sampleActive--; pumpSamples(); }); } }
+  function applyRow(row) {
+    const e = row._e, st = fontState[e.id] || { st: "idle" }, sm = row.querySelector(".sm"), bd = row.querySelector(".bd");
+    if (e.sys) { sm.style.fontFamily = e.fam; sm.style.fontWeight = e.w; bd.textContent = "（この端末にある書体で表示）"; return; }
+    if (st.st === "ok" && st.chars === sampleKey) { sm.style.fontFamily = `"${st.fam}",${SYS_JP}`; sm.style.fontWeight = e.w; bd.innerHTML = '<span style="color:var(--ok)">✓取得済み</span>'; }
+    else if (st.st === "ng" && st.chars === sampleKey) { sm.style.fontFamily = SYS_JP; sm.style.fontWeight = 400; bd.innerHTML = `<span class="warn">✗取得できません（${esc(st.err)}）※下の文字は標準書体で、本物の見本ではありません</span>`; }
+    else { sm.style.fontFamily = SYS_JP; sm.style.fontWeight = 400; bd.textContent = "読み込み中…（標準書体で仮表示）"; }
+  }
+  function updateFontSummary() {
+    const list = FONT_CAT.filter((e) => !e.sys).map((e) => fontState[e.id]).filter((x) => x && x.chars === sampleKey);
+    const ok = list.filter((x) => x.st === "ok").length, ng = list.filter((x) => x.st === "ng"), ld = list.filter((x) => x.st === "load").length;
+    $("fontMsg").innerHTML = ng.length ? `<span class="warn">⚠️ ${ok} 件を表示、${ng.length} 件は取得できませんでした（例: ${esc(ng[0].err)}）。通信を確認して「再試行」を押してください。${ld ? `（読み込み中 ${ld} 件）` : ""}</span>` : `${ok ? "✅ " : "⏳ "}見本 ${ok} 件を表示しました${ld ? `（読み込み中 ${ld} 件。一覧をスクロールすると続きを読み込みます）` : ""}。タップで選びます。`;
+  }
+  function requestSample(row) {
+    const e = row._e, st = fontState[e.id];
+    if (st && st.chars === sampleKey) { applyRow(row); return; }
+    const chars = sampleKey, fam = `S${++genN}_${e.id}`;
+    fontState[e.id] = { st: "load", chars };
+    sampleQueue.push(async () => {
+      let res;
+      try { await loadFace(qFor(e, e.w), fam, e.w, chars); res = { st: "ok", chars, fam }; } catch (err) { res = { st: "ng", chars, err: err.message }; }
+      if (!fontState[e.id] || fontState[e.id].chars !== chars) return;       // 文字が変わった後の古い結果は捨てる
+      fontState[e.id] = res;
+      document.querySelectorAll(".font-item").forEach((r) => { if (r._e === e) applyRow(r); });
+      updateFontSummary();
+    });
+    pumpSamples(); applyRow(row);
+  }
   function renderFontList() {
     const flt = $("fontFilter").value, list = $("fontList"), txt = fontSampleText();
-    list.innerHTML = "";
-    FONT_CAT.filter((e) => flt === "all" || e.tags.includes(flt)).forEach((e) => {
+    sampleKey = [...new Set([...txt, ..."ABab12"])].join("");
+    list.innerHTML = ""; if (sampleObs) sampleObs.disconnect();
+    sampleObs = "IntersectionObserver" in window ? new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { sampleObs.unobserve(en.target); requestSample(en.target); } }), { root: list, rootMargin: "300px" }) : null;
+    FONT_CAT.filter((e) => flt === "all" || e.tags.split(" ").includes(flt)).forEach((e) => {
       const d = document.createElement("div");
-      d.className = "font-item" + (e.id === $("txtFont").value ? " sel" : "");
-      d.innerHTML = `<div class="nm">${esc(e.name)}${e.tags.includes("jp") ? "" : "（欧文のみ）"}</div><div class="sm" style="font-family:${e.fam};font-weight:${e.w}">${esc(txt)}</div>`;
-      d.addEventListener("click", () => { $("txtFont").value = e.id; $("fontSel").textContent = `選択中の書体: ${e.name}`; renderFontList(); });
-      list.appendChild(d);
+      d.className = "font-item" + (e.id === $("txtFont").value ? " sel" : ""); d._e = e;
+      d.innerHTML = `<div class="nm">${esc(e.name)} <span class="tg">${e.tags.split(" ").map((t) => TAGN[t]).filter(Boolean).join("・")}</span> <span class="bd"></span></div>${e.note ? `<div class="nm" style="color:#fbbf24">⚠ ${esc(e.note)}</div>` : ""}<div class="sm">${esc(txt)}</div>`;
+      d.addEventListener("click", () => selectFont(e));
+      list.appendChild(d); applyRow(d);
+      if (!e.sys) { if (sampleObs) sampleObs.observe(d); else requestSample(d); }
     });
+    updateFontSummary();
   }
-  let sampleKey = "", sampleTok = 0;
-  const sampleLinks = {};
-  function loadFontSamples() {                       // 見本は、入力した文字だけを含む小さなフォントを取得して表示する
-    const chars = [...new Set([...fontSampleText(), ..."ABab12"])].join("");
-    if (chars === sampleKey) return;
-    sampleKey = chars; const tok = ++sampleTok;
-    const ext = FONT_CAT.filter((e) => !e.sys); let ok = 0, ng = 0;
-    $("fontMsg").textContent = "⏳ 見本の書体を読み込んでいます…（通信が必要です）";
-    const done = () => { if (tok === sampleTok && ok + ng === ext.length) $("fontMsg").innerHTML = ng ? `<span class="warn">⚠️ 見本 ${ok} 件を表示、${ng} 件は取得できませんでした（通信を確認してください。取得できない書体は標準の書体で表示されます）。</span>` : `✅ 見本 ${ok} 件を表示しました。タップで選びます。`; };
-    ext.forEach((e) => {
-      let l = sampleLinks[e.id];
-      if (!l) { l = document.createElement("link"); l.rel = "stylesheet"; document.head.appendChild(l); sampleLinks[e.id] = l; }
-      l.onload = () => { if (tok === sampleTok) { ok++; done(); } };
-      l.onerror = () => { if (tok === sampleTok) { ng++; done(); } };
-      l.href = `https://fonts.googleapis.com/css2?family=${e.q}&text=${encodeURIComponent(chars)}&display=swap`;
-    });
+  function selectFont(e) {
+    $("txtFont").value = e.id; $("fontSel").textContent = `選択中の書体: ${e.name}`;
+    document.querySelectorAll(".font-item").forEach((r) => r.classList.toggle("sel", r._e === e));
+    renderFontPreview();
   }
-  $("fontDetails").addEventListener("toggle", () => { if ($("fontDetails").open) { renderFontList(); loadFontSamples(); } });
+  let prevGen = 0;
+  async function renderFontPreview() {                 // 選んだ書体・太さ・斜め・太らせを反映した大きな見本
+    const e = fontEntry($("txtFont").value), box = $("fontPreview"), txt = fontSampleText(), tok = ++prevGen;
+    const slant = Number($("fontSlant").value) || 0, bold = Number($("fontBold").value) || 0, w = effWeight(e);
+    const chars = [...new Set([...txt, ..."ABab12"])].join("");
+    let fam = e.fam, usedW = w, note = "";
+    if (!e.sys) {
+      box.innerHTML = '<span style="color:var(--muted)">⏳ 見本を読み込んでいます…</span>';
+      try { const r = await loadWithFallback(e, w, `P${++genN}_${e.id}`, chars); fam = `"P${genN}_${e.id}",${SYS_JP}`; usedW = r.w; if (r.fb) note = "（選んだ太さに未対応のため標準の太さ）"; }
+      catch (err) { if (tok === prevGen) { box.innerHTML = `<span class="warn">✗ この書体を取得できません（${esc(err.message)}）。切り文字は標準のゴシックで作られます。</span>`; $("fontPreviewMsg").textContent = ""; } return; }
+    }
+    if (tok !== prevGen) return;
+    box.innerHTML = `<span style="display:inline-block;font-family:${fam};font-weight:${usedW};font-size:40px;line-height:1.35;white-space:nowrap;color:#f8fafc;transform:skewX(${-slant}deg);transform-origin:left bottom;${bold ? `-webkit-text-stroke:${bold * 0.4}px #f8fafc;` : ""}">${esc(txt)}</span>`;
+    $("fontPreviewMsg").textContent = `${e.name} ／ 太さ ${usedW}${slant ? ` ／ 斜め ${slant}°` : ""}${bold ? ` ／ 太らせる ${bold}` : ""}${note}`;
+  }
+  $("fontDetails").addEventListener("toggle", () => { if ($("fontDetails").open) renderFontList(); });
   $("fontFilter").addEventListener("change", renderFontList);
+  $("fontRetryBtn").addEventListener("click", () => { Object.keys(fontState).forEach((k) => { if (fontState[k].st === "ng") delete fontState[k]; }); renderFontList(); });
+  ["fontWeight", "fontSlant", "fontBold"].forEach((id) => $(id).addEventListener("change", renderFontPreview));
   let fontTimer = 0;
-  $("txtInput").addEventListener("input", () => { clearTimeout(fontTimer); fontTimer = setTimeout(() => { if ($("fontDetails").open) { renderFontList(); loadFontSamples(); } }, 600); });
-  // 実際に輪郭を作る前に、使う文字を含む書体を取得して読み込み済みにする
-  async function ensureFont(entry, text) {
-    const chars = [...new Set([...text])].join("");
-    await new Promise((resolve, reject) => {
-      const l = document.createElement("link"), t = setTimeout(() => reject(new Error("タイムアウト")), 12000);
-      l.rel = "stylesheet"; l.href = `https://fonts.googleapis.com/css2?family=${entry.q}&text=${encodeURIComponent(chars)}&display=block`;
-      l.onload = () => { clearTimeout(t); resolve(); }; l.onerror = () => { clearTimeout(t); reject(new Error("取得失敗")); };
-      document.head.appendChild(l);
-    });
-    await document.fonts.load(`${entry.w} 100px "${entry.css}"`, chars);
-    if (![...document.fonts].some((f) => f.family.replace(/["']/g, "") === entry.css && f.status === "loaded")) throw new Error("読み込めませんでした");
-  }
+  $("txtInput").addEventListener("input", () => { clearTimeout(fontTimer); fontTimer = setTimeout(() => { if ($("fontDetails").open) renderFontList(); renderFontPreview(); }, 600); });
+
+  /* ---------- Gコードを .gcode ファイルで保存 ---------- */
+  $("saveGcodeBtn").addEventListener("click", () => {
+    if (!$("gcodeOutput").value) generateGCode();
+    const text = $("gcodeOutput").value;
+    if (!text) { $("statusMsg").innerHTML = '<span class="warn">⚠️ 保存するGコードがありません。先に作図してください。</span>'; return; }
+    const name = ($("gcodeName").value.trim() || "snapcam").replace(/\.(gcode|nc|txt)$/i, "").replace(/[\\/:*?"<>|\s]+/g, "_");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" })); a.download = `${name}.gcode`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    $("statusMsg").textContent = `✅ 「${name}.gcode」として保存しました（端末のダウンロード先を確認してください）。`;
+  });
 
   /* ---------- AI解析（検算つき・誤りがあればAIに再確認） ---------- */
   const AI_PROMPT = `あなたは板金・プラズマ切断向けの図面解析AIです。手書きまたは製図の写真から部品の外形と穴を読み取り、JSONのみを返してください。
@@ -2897,6 +3020,7 @@ R・Cの記号が無ければ空の配列にしてください。`;
   renderHolesUI();
   syncFromSteps();
   undo.last = snapState(); updateUndoBtn();
+  renderFontPreview();
 })();
 </script>
 </body>
