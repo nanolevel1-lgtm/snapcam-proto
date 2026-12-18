@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapCAM Proto v0.15.0</title>
+<title>SnapCAM Proto v0.16.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel-2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--accent-hover:#2563eb;--ok:#22c55e;--warn:#f59e0b;--danger:#dc2626;--border:#334155}
 *{box-sizing:border-box}
@@ -44,6 +44,11 @@ canvas{max-width:100%;height:auto;background:#090d16;border-radius:8px}
 .notes{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:12px;white-space:pre-wrap;font-size:.9rem}
 .status{font-size:.88rem;margin-top:8px;color:var(--ok)}
 .warn{color:var(--warn)}
+.font-list{max-height:320px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);margin-top:6px}
+.font-item{padding:8px 10px;border-bottom:1px solid #1e293b;cursor:pointer}
+.font-item.sel{background:#14532d;outline:2px solid #22c55e;outline-offset:-2px}
+.font-item .nm{font-size:.74rem;color:var(--muted)}
+.font-item .sm{font-size:26px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f8fafc}
 button:disabled{opacity:.45;cursor:not-allowed}
 canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 .step-group{cursor:pointer}.step-group.sel{outline:2px solid #38bdf8}
@@ -57,7 +62,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 <body>
 <div class="container">
   <div class="card">
-    <h1>SnapCAM Proto v0.15.0</h1>
+    <h1>SnapCAM Proto v0.16.0</h1>
     <div style="color:var(--muted);font-size:.88rem">原点（最底辺の左端 0,0）から時計回りに「寸法入力 → 方向・正R・逆R・C面取りで即作図」・円/矩形/長穴の穴指定・∠角度＋長さの斜め線・複数部品の同居と複製・円弧はG2/G3出力</div>
   </div>
 
@@ -88,7 +93,10 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input id="cadOpen" type="checkbox" style="width:auto" /> 閉じていない線も部品として取り込む（ミラーで閉じる用）</label>
       <div id="cadMsg" class="status" style="min-height:1.4em"></div>
     </div>
-    <input id="imageInput" type="file" accept="image/*" capture="environment" />
+    <label for="imageInput">🖼 スマホ・タブレットに保存してある写真（ギャラリー／ファイル）から選ぶ</label>
+    <input id="imageInput" type="file" accept="image/*" />
+    <label for="imageCam" style="margin-top:10px">📷 その場でカメラ撮影する</label>
+    <input id="imageCam" type="file" accept="image/*" capture="environment" />
     <div id="imgPreviewBox" style="margin-top:12px;display:none"><img id="imgPreview" alt="図面プレビュー" style="max-width:100%;max-height:360px;border-radius:8px;border:1px solid var(--border)" /></div>
     <div class="row-actions"><button id="analyzeBtn" type="button">✨ AIで寸法・斜め・R/C・穴位置を抽出する</button>
       <button id="cornerBtn" type="button" class="secondary">🔁 R/Cの位置だけAIに再確認（今のR/Cは置き換わります）</button></div>
@@ -141,7 +149,8 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     <div class="preview-wrap"><canvas id="pathCanvas" width="520" height="420"></canvas></div>
     <div class="legend"><span>🟦 設計寸法</span><span>🟩 切断パス（カーフ補正済）</span><span>🟥 早送り移動（G0）</span><span>🟨 原点（最底辺左端 0,0）</span></div>
     <div style="font-size:.78rem;color:var(--muted);margin-top:6px">👆 白い点（角）をタップすると、その角にR/Cを設定できます。白い矢印は切断が進む向きです。</div>
-    <div class="row-actions"><button id="moveModeBtn" type="button" class="secondary">✋ 部品の移動モード: OFF（ONでドラッグ移動）</button></div>
+    <div class="row-actions"><button id="moveModeBtn" type="button" class="secondary">✋ 部品の移動モード: OFF（ONでドラッグ移動）</button><button id="matBtn" type="button" class="secondary">🧱 材料プレビュー: OFF</button></div>
+    <div id="islandInfo" class="status" style="color:var(--muted);min-height:1.2em"></div>
     <div id="coordReadout" style="font-size:.82rem;color:var(--muted);margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">頂点数: 0 / 現在位置: (0, 0)</div>
     <div id="warnBox" class="status warn"></div>
 
@@ -213,6 +222,10 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
       <label>作図する部品（複数登録・複製できます。上の寸法入力・穴の設定は「選択中の部品」に反映されます）</label>
       <div id="partTabs" class="part-tabs"></div>
+      <label style="margin-bottom:2px">グループ化：まとめたい部品にチェック → 「グループ化」。グループは、ドラッグ・位置変更・複製が全体で動きます（🔗番号が同じ部品＝同じグループ）</label>
+      <div id="partChecks" style="display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 8px;font-size:.88rem"></div>
+      <div class="row-actions" style="margin-top:0;margin-bottom:6px"><button id="grpBtn" type="button" class="secondary">🔗 チェックした部品をグループ化</button><button id="ungrpBtn" type="button" class="secondary">🔓 グループ解除</button></div>
+      <div id="grpMsg" class="status" style="min-height:1.2em"></div>
       <div class="grid-3">
         <div><label for="partName">部品名</label><input id="partName" type="text" placeholder="例: ブラケット" /></div>
         <div><label for="partOx">板上の配置 X (mm)</label><input id="partOx" type="number" step="0.1" inputmode="decimal" value="0" /></div>
@@ -310,9 +323,18 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       <div class="grid-3">
         <div><label for="txtInput">文字（1行・40文字まで）</label><input id="txtInput" type="text" maxlength="40" placeholder="例: A-12 / 山田" /></div>
         <div><label for="txtHeight">文字の高さ (mm)</label><input id="txtHeight" type="number" step="1" value="30" inputmode="decimal" /></div>
-        <div><label for="txtFont">書体</label><select id="txtFont"><option value="gothicB">ゴシック（太字）</option><option value="gothic">ゴシック</option><option value="mincho">明朝</option><option value="mono">等幅（太字）</option></select></div>
+        <input id="txtFont" type="hidden" value="sys-gothicB" />
       </div>
-      <div style="font-size:.78rem;color:var(--muted);margin-top:4px">線が細い書体は、カーフ幅より細いと切れません。太字がおすすめです。</div>
+      <div id="fontSel" style="margin-top:8px;font-size:.88rem">選択中の書体: 端末標準 ゴシック（太字）</div>
+      <details id="fontDetails" style="margin-top:6px">
+        <summary style="cursor:pointer;font-weight:700;color:#7dd3fc">🔠 書体を選ぶ（約65種類・見本つき。外部の Google Fonts を使います）</summary>
+        <div style="margin-top:8px">
+          <div class="grid-2"><div><label for="fontFilter">絞り込み</label><select id="fontFilter"><option value="all">すべて</option><option value="jp">日本語（かな・漢字）対応</option><option value="en">欧文のみ（英数字）</option><option value="stencil">ステンシル系（島落ちしにくい）</option><option value="bold">太字・極太</option><option value="deco">デザイン系（ポップ・手書き・ドット）</option></select></div></div>
+          <div id="fontList" class="font-list"></div>
+          <div id="fontMsg" class="status" style="min-height:1.2em"></div>
+          <div style="font-size:.78rem;color:var(--muted)">見本は「文字」欄に入力した文字で表示されます。通信が必要です（見本が出ないときは、電波を確認してください）。線が細い書体は、カーフ幅より細いと切れません。太字がおすすめです。</div>
+        </div>
+      </details>
     </div>
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
@@ -373,7 +395,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 <script>
 (function () {
   function newPart(name) { return { name, ox: 0, oy: 0, steps: [], holes: [], free: [], actionLog: [] }; }
-  const state = { imageBase64: null, imageMime: "image/jpeg", diagOpen: false, pendingMod: null, parts: [newPart("部品1")], cur: 0, editIdx: -1, hit: [], boxes: [], view: null, lock: null, moveMode: false, suppressClick: false };
+  const state = { imageBase64: null, imageMime: "image/jpeg", diagOpen: false, pendingMod: null, parts: [newPart("部品1")], cur: 0, editIdx: -1, hit: [], boxes: [], view: null, lock: null, moveMode: false, suppressClick: false, sel: [], matView: false, matCache: new WeakMap() };
   // steps / holes / actionLog は常に「選択中の部品」を指す
   ["steps", "holes", "actionLog"].forEach((k) => Object.defineProperty(state, k, {
     get() { return state.parts[state.cur][k]; },
@@ -409,7 +431,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     } catch (_) { $("statusMsg").textContent = "⚠️ ブラウザの保存領域にアクセスできませんでした。"; }
   });
 
-  $("imageInput").addEventListener("change", (e) => {
+  const onImage = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     state.imageMime = file.type || "image/jpeg";
@@ -422,7 +444,8 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       trPrepare(result);
     };
     reader.readAsDataURL(file);
-  });
+  };
+  ["imageInput", "imageCam"].forEach((id) => $(id).addEventListener("change", onImage));
 
   /* ---------- 入力UI（辺・R・C） ---------- */
   function updateHint() {
@@ -1060,6 +1083,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 
     state.hit = []; state.boxes = [];
     const tabs = tabCfg();
+    let islandCount = 0, bridgeCount = 0;
     const warn = [];
     const job = buildJob(warn);
     $("warnBox").innerHTML = [...new Set(warn)].map((w) => `⚠️ ${w}`).join("<br>");
@@ -1094,6 +1118,15 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       });
       ctx.stroke();
     };
+    const addPath = (path, segs) => {
+      segs.forEach((g, i) => {
+        const a = toScreen(g.x1, g.y1), b = toScreen(g.x2, g.y2);
+        if (i === 0) path.moveTo(a.sx, a.sy);
+        if (g.t === "L") path.lineTo(b.sx, b.sy);
+        else { const c = toScreen(g.cx, g.cy); path.arc(c.sx, c.sy, Math.hypot(g.x1 - g.cx, g.y1 - g.cy) * scale, -Math.atan2(g.y1 - g.cy, g.x1 - g.cx), -Math.atan2(g.y2 - g.cy, g.x2 - g.cx), !g.cw); }
+      });
+      path.closePath();
+    };
     const rapid = (from, to) => {
       ctx.strokeStyle = "#ef4444"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.moveTo(from.sx, from.sy); ctx.lineTo(to.sx, to.sy); ctx.stroke(); ctx.setLineDash([]);
@@ -1110,6 +1143,20 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
           pp.forEach((q) => { const t = toScreen(q.x, q.y); b.x0 = Math.min(b.x0, t.sx); b.x1 = Math.max(b.x1, t.sx); b.y0 = Math.min(b.y0, t.sy); b.y1 = Math.max(b.y1, t.sy); });
           state.boxes.push(b);
         }
+      }
+      if (state.matView && p.contours.length) {                      // 切り抜いたあとの板を塗りつぶして表示
+        const mp = new Path2D();
+        p.contours.forEach((c) => addPath(mp, c.segs));
+        ctx.save(); ctx.globalAlpha = active ? 0.5 : 0.3; ctx.fillStyle = "#94a3b8"; ctx.fill(mp, "evenodd"); ctx.restore();
+        let isl = state.lock ? state.matCache.get(p.pt) : null;
+        if (!isl) { isl = nestInfo(p.contours.map((c) => c.segs)).filter((x) => x.depth >= 2 && x.depth % 2 === 0).map((x) => x.segs); state.matCache.set(p.pt, isl); }
+        isl.forEach((sg) => { const ip = new Path2D(); addPath(ip, sg); ctx.save(); ctx.fillStyle = "rgba(239,68,68,0.8)"; ctx.fill(ip); ctx.restore(); });
+        islandCount += isl.length;
+        (p.pt.marks || []).forEach((mk) => {
+          const a = toScreen((p.pt.ox || 0) + mk.x1, (p.pt.oy || 0) + mk.y1), b = toScreen((p.pt.ox || 0) + mk.x2, (p.pt.oy || 0) + mk.y2);
+          ctx.save(); ctx.strokeStyle = "#22c55e"; ctx.lineWidth = Math.max(3, mk.w * scale); ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke(); ctx.restore();
+        });
+        bridgeCount += (p.pt.marks || []).length;
       }
       ctx.globalAlpha = active ? 1 : 0.55;
       strokeSegs(p.design, job.hasKerf ? "#38bdf8" : "#22c55e", 3);
@@ -1165,6 +1212,12 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       ctx.globalAlpha = 1;
     });
 
+    $("islandInfo").innerHTML = !state.matView ? "🧱 島落ちチェック: 「材料プレビュー」をONにすると、切り抜き後の板（グレー）・ブリッジ（緑）・落下する島（赤）を確認できます。"
+      : islandCount ? `<span class="warn">⚠️ 落下する島が ${islandCount} 個あります（赤い部分）。文字ならステンシル化、または周りにタブを付けてください。</span>`
+      : `<span style="color:var(--ok)">✅ 落下する島はありません${bridgeCount ? `（ブリッジ ${bridgeCount} か所で島を板に繋いでいます＝緑）` : ""}。</span>`;
+    const gb = {};
+    state.boxes.forEach((b) => { const g = state.parts[b.pi].gid; if (!g) return; const o = gb[g] || (gb[g] = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }); o.x0 = Math.min(o.x0, b.x0); o.y0 = Math.min(o.y0, b.y0); o.x1 = Math.max(o.x1, b.x1); o.y1 = Math.max(o.y1, b.y1); });
+    Object.entries(gb).forEach(([g, o]) => { ctx.save(); ctx.setLineDash([8, 5]); ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 1.5; ctx.strokeRect(o.x0 - 6, o.y0 - 6, o.x1 - o.x0 + 12, o.y1 - o.y0 + 12); ctx.setLineDash([]); ctx.fillStyle = "#22d3ee"; ctx.font = "bold 12px sans-serif"; ctx.fillText(`グループ${g}`, o.x0 - 6, o.y0 - 10); ctx.restore(); });
     ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(origin.sx, origin.sy, 5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
@@ -1188,7 +1241,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const pierce = Math.max(0, parseNumInput($("pierceDelay")) || 0.5);
     const job = buildJob(warn), tb = tabCfg();
     const lines = [
-      "; Generated by SnapCAM Proto v0.15.0",
+      "; Generated by SnapCAM Proto v0.16.0",
       `; Kerf: ${job.kerf.toFixed(2)}mm, Feed: ${feed.toFixed(0)}mm/min, Pierce: ${pierce.toFixed(2)}s, Parts: ${job.parts.length}, Outer: ${$("dirOuter").value}, Holes: ${$("dirHole").value}`,
       ...[...new Set(warn)].map((w) => `; WARN: ${w}`),
       ...(tb.n > 0 ? [`; Tabs: ${tb.n} per outline x ${tb.w}mm`] : []),
@@ -1224,13 +1277,22 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 
   /* ---------- 部品の管理（複数同居・複製） ---------- */
   function renderPartUI(skipFields) {
+    pruneGroups();
     const box = $("partTabs");
     box.innerHTML = "";
     state.parts.forEach((p, i) => {
       const b = document.createElement("button");
-      b.type = "button"; b.textContent = `${i + 1}. ${p.name}`; b.className = i === state.cur ? "active" : "";
+      b.type = "button"; b.textContent = `${p.gid ? "🔗" + p.gid + " " : ""}${i + 1}. ${p.name}`; b.className = i === state.cur ? "active" : "";
       b.addEventListener("click", () => selectPart(i));
       box.appendChild(b);
+    });
+    state.sel = state.sel.filter((p) => state.parts.includes(p));
+    const cb = $("partChecks"); cb.innerHTML = "";
+    state.parts.forEach((p, i) => {
+      const lb = document.createElement("label"), ck = document.createElement("input");
+      lb.style.cssText = "display:flex;align-items:center;gap:4px;margin:0;color:var(--text)"; ck.type = "checkbox"; ck.style.width = "auto"; ck.checked = state.sel.includes(p);
+      ck.addEventListener("change", () => { state.sel = ck.checked ? [...state.sel, p] : state.sel.filter((q) => q !== p); });
+      lb.appendChild(ck); lb.appendChild(document.createTextNode(`${i + 1}${p.gid ? "🔗" + p.gid : ""}`)); cb.appendChild(lb);
     });
     const fr = state.parts[state.cur].free || [], nOut = fr.filter((f) => !f.hole).length;
     const nOpen = fr.filter((f) => f.open).length;
@@ -1259,7 +1321,9 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
   });
   ["partOx", "partOy"].forEach((id) => $(id).addEventListener("input", () => {
     const p = state.parts[state.cur];
-    p.ox = parseNumInput($("partOx")) || 0; p.oy = parseNumInput($("partOy")) || 0;
+    const nx = parseNumInput($("partOx")) || 0, ny = parseNumInput($("partOy")) || 0, dx = nx - (p.ox || 0), dy = ny - (p.oy || 0);
+    groupOf(p).forEach((m) => { if (m !== p) { m.ox = roundNum((m.ox || 0) + dx); m.oy = roundNum((m.oy || 0) + dy); } });
+    p.ox = nx; p.oy = ny;
     drawPreview();
   }));
   $("addPartBtn").addEventListener("click", () => {
@@ -1276,21 +1340,27 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     $("partMsg").textContent = `✅ 部品「${name}」を削除しました。`;
   });
   $("dupPartBtn").addEventListener("click", () => {
-    const src = state.parts[state.cur];
-    if (!src.steps.length && !src.holes.length && !(src.free && src.free.length)) { $("partMsg").innerHTML = '<span class="warn">⚠️ 複製元の部品が空です。先に作図してください。</span>'; return; }
+    const src = state.parts[state.cur], members = groupOf(src);
+    if (members.every((m) => !m.steps.length && !m.holes.length && !(m.free && m.free.length))) { $("partMsg").innerHTML = '<span class="warn">⚠️ 複製元の部品が空です。先に作図してください。</span>'; return; }
     const n = Math.max(1, Math.min(50, Math.floor(parseNumInput($("dupCount")) || 1)));
     let dx = parseNumInput($("dupDx")), dy = parseNumInput($("dupDy"));
-    if (!Number.isFinite(dx) && !Number.isFinite(dy)) { dx = partWidth(src) + 10; dy = 0; }
-    else { dx = Number.isFinite(dx) ? dx : 0; dy = Number.isFinite(dy) ? dy : 0; }
+    if (!Number.isFinite(dx) && !Number.isFinite(dy)) {
+      let x0 = 1e9, x1 = -1e9;
+      members.forEach((m) => { const bb = partBBox(m); if (bb) { x0 = Math.min(x0, (m.ox || 0) + bb.x0); x1 = Math.max(x1, (m.ox || 0) + bb.x1); } });
+      dx = (x1 > x0 ? x1 - x0 : 50) + 10; dy = 0;
+    } else { dx = Number.isFinite(dx) ? dx : 0; dy = Number.isFinite(dy) ? dy : 0; }
     for (let i = 1; i <= n; i++) {
-      const c = JSON.parse(JSON.stringify(src));
-      c.name = `${src.name}-複製${i}`;
-      c.ox = roundNum(src.ox + dx * i); c.oy = roundNum(src.oy + dy * i);
-      c.actionLog = c.steps.map(() => ({ type: "step" }));
-      state.parts.push(c);
+      const gid = members.length > 1 ? nextGid() : 0;
+      members.forEach((m) => {
+        const c = JSON.parse(JSON.stringify(m));
+        c.name = `${m.name}-複製${i}`; c.ox = roundNum((m.ox || 0) + dx * i); c.oy = roundNum((m.oy || 0) + dy * i);
+        c.actionLog = c.steps.map(() => ({ type: "step" }));
+        if (gid) c.gid = gid; else delete c.gid;
+        state.parts.push(c);
+      });
     }
     renderPartUI(); drawPreview();
-    $("partMsg").textContent = `✅ 「${src.name}」を ${n} 個複製しました（間隔 X:${roundNum(dx)} / Y:${roundNum(dy)}）。部品は全${state.parts.length}個です。`;
+    $("partMsg").textContent = `✅ ${members.length > 1 ? "グループ（" + members.length + "部品）" : "「" + src.name + "」"}を ${n} 回複製しました（間隔 X:${roundNum(dx)} / Y:${roundNum(dy)}）。部品は全${state.parts.length}個です。`;
   });
 
   $("finishInputBtn").addEventListener("click", () => {
@@ -1709,6 +1779,13 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
 
   /* ---------- 部品のドラッグ移動 ---------- */
   let drag = null, raf = 0;
+  function setMatView(on) {
+    state.matView = on;
+    $("matBtn").textContent = on ? "🧱 材料プレビュー: ON（板=グレー／島落ち=赤／ブリッジ=緑）" : "🧱 材料プレビュー: OFF";
+    $("matBtn").className = on ? "ok-btn" : "secondary";
+    drawPreview();
+  }
+  $("matBtn").addEventListener("click", () => setMatView(!state.matView));
   const cvs = $("pathCanvas"), cpos = (e) => { const r = cvs.getBoundingClientRect(); return { x: (e.clientX - r.left) * (cvs.width / r.width), y: (e.clientY - r.top) * (cvs.height / r.height) }; };
   $("moveModeBtn").addEventListener("click", () => {
     state.moveMode = !state.moveMode;
@@ -1723,7 +1800,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (!hit) { hit = state.boxes.slice().reverse().find(inside); if (hit) selectPart(hit.pi); }
     if (!hit) return;
     const part = state.parts[hit.pi];
-    drag = { p0: p, ox: part.ox || 0, oy: part.oy || 0, part, moved: false };
+    drag = { p0: p, part, moved: false, group: groupOf(part).map((m) => ({ m, ox: m.ox || 0, oy: m.oy || 0 })) };
     state.lock = { ...state.view };
     try { cvs.setPointerCapture(e.pointerId); } catch (_) {}
     e.preventDefault();
@@ -1734,9 +1811,9 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (!drag.moved && Math.hypot(p.x - drag.p0.x, p.y - drag.p0.y) < 4) return;
     drag.moved = true;
     const r1 = (v) => Math.round(v * 10) / 10;
-    drag.part.ox = r1(drag.ox + (p.x - drag.p0.x) / state.lock.scale);
-    drag.part.oy = r1(drag.oy - (p.y - drag.p0.y) / state.lock.scale);
-    if (drag.part === state.parts[state.cur]) { $("partOx").value = drag.part.ox; $("partOy").value = drag.part.oy; }
+    const ddx = (p.x - drag.p0.x) / state.lock.scale, ddy = (p.y - drag.p0.y) / state.lock.scale;
+    drag.group.forEach((g) => { g.m.ox = r1(g.ox + ddx); g.m.oy = r1(g.oy - ddy); });
+    const act = state.parts[state.cur]; $("partOx").value = act.ox; $("partOy").value = act.oy;
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawPreview(); });
   });
   const endDrag = () => {
@@ -1744,7 +1821,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const moved = drag.moved, part = drag.part; drag = null; state.lock = null;
     if (moved) {
       state.suppressClick = true; setTimeout(() => { state.suppressClick = false; }, 350);
-      $("partMsg").textContent = `✅ 「${part.name}」を X:${part.ox}, Y:${part.oy} へ移動しました。`;
+      $("partMsg").textContent = `✅ ${part.gid ? "グループ" + part.gid + "（" + groupOf(part).length + "部品）" : "「" + part.name + "」"}を移動しました（この部品は X:${part.ox}, Y:${part.oy}）。`;
       if ($("gcodeOutput").value) generateGCode();
     }
     drawPreview();
@@ -1914,10 +1991,10 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     return rdp(loop.slice(0, far + 1), tol).slice(0, -1).concat(rdp(loop.slice(far).concat([loop[0]]), tol).slice(0, -1));
   }
   function makeTextPart(text, fontKey, heightMm, stencil) {
-    const [family, bold] = FONTS[fontKey] || FONTS.gothicB;
+    const { fam: family, w: weight } = fontEntry(fontKey);
     const cv = document.createElement("canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
     let fs = 300;
-    const fnt = () => `${bold ? "bold " : ""}${fs}px ${family}`;
+    const fnt = () => `${weight} ${fs}px ${family}`;
     ctx.font = fnt();
     let tw = ctx.measureText(text).width;
     if (tw * fs * 1.7 > 3.5e6) { fs = Math.max(40, Math.floor(fs * Math.sqrt(3.5e6 / (tw * fs * 1.7)))); ctx.font = fnt(); tw = ctx.measureText(text).width; }
@@ -1937,6 +2014,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (stencil) {
       const pl = stencil.plate, m = pl.margin, pw = Mx - mx + 2 * m, ph = My - my + 2 * m;
       const part = makePlatePart(round3(pw), round3(ph), pl.R, pl.d, pl.e, `ステンシル「${text.slice(0, 10)}」`);
+      part.marks = br.bars.map((b) => ({ x1: b.x * scale - mx + m, y1: -b.y * scale - my + m, x2: (b.x + b.dx * (b.len + 1)) * scale - mx + m, y2: -(b.y + b.dy * (b.len + 1)) * scale - my + m, w: stencil.bridgeMm }));
       let islands = 0;
       nestInfo(loops).forEach((x) => { if (x.depth % 2 === 0) part.free.push({ hole: true, segs: toCW(shiftSegs(x.segs, m, m)) }); else islands++; });
       return { part, w: pw, h: ph, br, islands };
@@ -1945,18 +2023,27 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     nestInfo(loops).forEach((x) => part.free.push({ hole: x.depth % 2 === 1, segs: toCW(x.segs) }));
     return { part, w: Mx - mx, h: My - my };
   }
-  $("txtBtn").addEventListener("click", () => {
+  $("txtBtn").addEventListener("click", async () => {
     const text = $("txtInput").value.trim(), hmm = parseNumInput($("txtHeight"));
     const say = (t, warn) => { $("txtMsg").innerHTML = warn ? `<span class="warn">⚠️ ${esc(t)}</span>` : `✅ ${esc(t)}`; };
     if (!text) return say("文字を入力してください。", true);
     if (!(hmm > 0)) return say("文字の高さ(mm)を0より大きい値で入力してください。", true);
     try {
+      let fk = $("txtFont").value, note = "";
+      const entry = fontEntry(fk);
+      if (!entry.sys) {
+        $("txtMsg").textContent = `⏳ 書体「${entry.name}」を読み込んでいます…`;
+        try { await ensureFont(entry, text); }
+        catch (e) { note = `（書体「${entry.name}」を読み込めなかったため、端末標準のゴシックで作りました。通信を確認してください）`; fk = "sys-gothicB"; }
+      }
       const stencil = $("txtStencil").checked ? { bridgeMm: parseNumInput($("txtBridge")) > 0 ? parseNumInput($("txtBridge")) : 2.5, plate: readPlate() } : null;
-      const r = makeTextPart(text, $("txtFont").value, hmm, stencil);
+      const r = makeTextPart(text, fk, hmm, stencil);
       placeNewPart(r.part);
-      if (stencil) say(`ステンシル「${text}」を作成しました（ベース板 ${round3(r.w)} × ${round3(r.h)} mm、島${r.br.made ? "を ブリッジで繋ぎました（" + r.br.made + "か所）" : "なし"}${r.br.left || r.islands ? "。⚠️ 繋げられなかった島があります（落下する可能性）" : ""}）。文字の形が板の抜き穴になります。`, !!(r.br.left || r.islands));
-      else say(`文字「${text}」を部品として追加しました（幅${round3(r.w)} × 高さ${round3(r.h)} mm）。A・O・8 など中の抜き穴は先に切ります。移動・複製・オフセットも使えます。`);
-    } catch (e) { say(e.message, true); }
+      if (stencil) {
+        setMatView(true);
+        say(`ステンシル「${text}」を作成しました（ベース板 ${round3(r.w)} × ${round3(r.h)} mm、島${r.br.made ? "を ブリッジで繋ぎました（" + r.br.made + "か所）" : "なし"}${r.br.left || r.islands ? "。⚠️ 繋げられなかった島があります（落下する可能性）" : ""}）。材料プレビューをONにしたので、板（グレー）・ブリッジ（緑）・落下する島（赤）をプレビューで確認できます。${note}`, !!(r.br.left || r.islands));
+      } else say(`文字「${text}」を部品として追加しました（幅${round3(r.w)} × 高さ${round3(r.h)} mm）。A・O・8 など中の抜き穴は先に切ります。${note}`, !!note);
+    } catch (e) { say(e.message, true); } finally { undoCommit(); }
   });
 
   /* ---------- 島（中抜き）をブリッジで繋ぐ（文字画像上で処理） ---------- */
@@ -1975,9 +2062,10 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     };
     fill(0, 0);                                                    // 0番 = 外側の背景
     for (let i = 0; i < N; i++) if (lab[i] < 0 && !fg(i)) { members.push([]); fill(i, members.length - 1); }
-    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]], conn = new Set([0]);
+    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]], conn = new Set([0]), bars = [];
     const carve = (c) => {
       const [dx, dy] = DIRS[c.di], px = -dy, py = dx, hw = Math.ceil(bw / 2);
+      bars.push({ x: c.x, y: c.y, dx, dy, len: c.len });
       for (let t = 0; t <= c.len + 1; t++) for (let w = -hw; w <= hw; w++) {
         const xx = c.x + dx * t + px * w, yy = c.y + dy * t + py * w;
         if (xx >= 0 && yy >= 0 && xx < W && yy < H) a[yy * W + xx] = 0;     // 線の部分を残す（＝そこは切らない）
@@ -2008,7 +2096,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
       }
       pending = next;
     }
-    return { made, left: pending.length };
+    return { made, left: pending.length, bars };
   }
 
   /* ---------- タブ（繋ぎ） ---------- */
@@ -2248,6 +2336,17 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     }
     return p;
   }
+  // ほぼ水平・垂直の長い辺は、きっちり水平・垂直にそろえる（撮影のわずかな傾きや歪みで斜め辺にならないように）
+  function axisSnap(pts) {
+    const p = pts.map((q) => ({ x: q.x, y: q.y })), n = p.length;
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) {
+      const a = p[i], b = p[(i + 1) % n], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), thr = Math.max(1.2, len * 0.012);
+      if (len < 12) continue;
+      if (Math.abs(dx) < thr && Math.abs(dy) > Math.abs(dx)) { const m = (a.x + b.x) / 2; a.x = m; b.x = m; }
+      else if (Math.abs(dy) < thr && Math.abs(dx) > Math.abs(dy)) { const m = (a.y + b.y) / 2; a.y = m; b.y = m; }
+    }
+    return p;
+  }
   let trRaf = 0;
   const trSoon = () => { tr.overlay = null; if (!trRaf) trRaf = requestAnimationFrame(() => { trRaf = 0; trRender(); }); };
   $("trThr").addEventListener("input", trSoon);
@@ -2282,7 +2381,7 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     if (!(extent > 5)) return say("図形が小さすぎて寸法を決められません。しきい値を調整してください。", true);
     const scale = refMm / extent, tolPx = Math.max(0.7, Number($("trSmooth").value) / scale), over = [];
     let mmLoops = sel.map((l) => {
-      const pts = sharpenLoop(simplifyLoop(l.pts, tolPx), Math.max(3, 2.5 * tolPx)); over.push(pts);
+      const pts = axisSnap(sharpenLoop(simplifyLoop(l.pts, tolPx), Math.max(3, 2.5 * tolPx))); over.push(pts);
       let segs = toSegs(pts.map((p) => P2(p.x * scale, -p.y * scale)));
       if (grow > 0) segs = offsetContour(segs, outerDist(segs, 1) * grow * scale, []);
       return segs;
@@ -2300,6 +2399,151 @@ canvas.move-on{outline:2px solid #38bdf8;cursor:grab;touch-action:none}
     const nh = parts.reduce((t, p) => t + p.holes.length + p.free.filter((q) => q.hole).length, 0);
     say(`輪郭を取り込みました: 部品${parts.length}個・穴${nh}個、全体 幅${round3(w)} × 高さ${round3(h)} mm（1pxあたり${round3(scale * 100) / 100}mm${strokePx ? `、線の太さ約${round3(strokePx * scale)}mmを補正` : ""}）。${parts.length > 6 ? "部品が多すぎる場合は、ゴミの除去を強くするかしきい値を調整してください。" : "図面と大きさを見比べてください。違うときは基準の寸法を直してもう一度押してください（前回の取り込みは置き換わります）。"}`, parts.length > 6);
   });
+
+  /* ---------- グループ化 ---------- */
+  const groupOf = (p) => (p.gid ? state.parts.filter((q) => q.gid === p.gid) : [p]);
+  const nextGid = () => state.parts.reduce((m, p) => Math.max(m, p.gid || 0), 0) + 1;
+  function pruneGroups() {
+    const c = {};
+    state.parts.forEach((p) => { if (p.gid) c[p.gid] = (c[p.gid] || 0) + 1; });
+    state.parts.forEach((p) => { if (p.gid && c[p.gid] < 2) delete p.gid; });
+  }
+  $("grpBtn").addEventListener("click", () => {
+    const chosen = state.sel.filter((p) => state.parts.includes(p));
+    if (chosen.length < 2) { $("grpMsg").innerHTML = '<span class="warn">⚠️ グループ化する部品を2つ以上チェックしてください。</span>'; return; }
+    const old = new Set(chosen.map((p) => p.gid).filter(Boolean)), id = nextGid();
+    state.parts.forEach((p) => { if (chosen.includes(p) || (p.gid && old.has(p.gid))) p.gid = id; });
+    state.sel = []; renderPartUI(); drawPreview();
+    $("grpMsg").textContent = `✅ ${state.parts.filter((p) => p.gid === id).length} 個の部品をグループ${id}にまとめました。どれかをドラッグ／位置変更／複製すると、全体で動きます。`;
+  });
+  $("ungrpBtn").addEventListener("click", () => {
+    const base = state.sel.length ? state.sel : [state.parts[state.cur]], gids = new Set(base.map((p) => p.gid).filter(Boolean));
+    if (!gids.size) { $("grpMsg").innerHTML = '<span class="warn">⚠️ グループに入っている部品がありません（解除する部品にチェックするか、選択中の部品を使います）。</span>'; return; }
+    state.parts.forEach((p) => { if (gids.has(p.gid)) delete p.gid; });
+    state.sel = []; renderPartUI(); drawPreview();
+    $("grpMsg").textContent = "✅ グループを解除しました。";
+  });
+
+  /* ---------- 書体（外部 Google Fonts ＋ 端末標準） ---------- */
+  const SYS_JP = '"Noto Sans JP","Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic",Meiryo,sans-serif';
+  const EXT = [
+    ["NotoSansJP900", "Noto Sans JP 極太ゴシック", "Noto+Sans+JP:wght@900", "Noto Sans JP", 900, "jp bold"],
+    ["MPLUS1p900", "M PLUS 1p 極太ゴシック", "M+PLUS+1p:wght@900", "M PLUS 1p", 900, "jp bold"],
+    ["MPLUSR1c900", "M PLUS Rounded 1c 丸ゴ極太", "M+PLUS+Rounded+1c:wght@900", "M PLUS Rounded 1c", 900, "jp bold"],
+    ["ZenMaru900", "Zen Maru Gothic 丸ゴ極太", "Zen+Maru+Gothic:wght@900", "Zen Maru Gothic", 900, "jp bold"],
+    ["KosugiMaru", "小杉丸ゴシック", "Kosugi+Maru", "Kosugi Maru", 400, "jp"],
+    ["SawarabiGothic", "さわらびゴシック", "Sawarabi+Gothic", "Sawarabi Gothic", 400, "jp"],
+    ["DelaGothic", "Dela Gothic One 極太", "Dela+Gothic+One", "Dela Gothic One", 400, "jp bold deco"],
+    ["RocknRoll", "RocknRoll One", "RocknRoll+One", "RocknRoll One", 400, "jp bold deco"],
+    ["Reggae", "Reggae One", "Reggae+One", "Reggae One", 400, "jp bold deco"],
+    ["Rampart", "Rampart One（縁取り風）", "Rampart+One", "Rampart One", 400, "jp deco"],
+    ["DotGothic16", "DotGothic16（ドット）", "DotGothic16", "DotGothic16", 400, "jp deco"],
+    ["HachiMaru", "はちまるポップ", "Hachi+Maru+Pop", "Hachi Maru Pop", 400, "jp deco"],
+    ["MochiyPop", "モッチーポップ", "Mochiy+Pop+One", "Mochiy Pop One", 400, "jp bold deco"],
+    ["PottaOne", "ポッタワン（筆）", "Potta+One", "Potta One", 400, "jp bold deco"],
+    ["Stick", "スティック", "Stick", "Stick", 400, "jp deco"],
+    ["YuseiMagic", "油性マジック", "Yusei+Magic", "Yusei Magic", 400, "jp deco"],
+    ["ZenKurenaido", "禅クレナイド", "Zen+Kurenaido", "Zen Kurenaido", 400, "jp deco"],
+    ["ZenAntique", "禅アンティーク", "Zen+Antique", "Zen Antique", 400, "jp"],
+    ["KaiseiDecol", "解星デコール", "Kaisei+Decol:wght@700", "Kaisei Decol", 700, "jp deco"],
+    ["ShipporiMincho", "しっぽり明朝（太）", "Shippori+Mincho:wght@800", "Shippori Mincho", 800, "jp bold"],
+    ["NotoSerifJP900", "Noto Serif JP 明朝極太", "Noto+Serif+JP:wght@900", "Noto Serif JP", 900, "jp bold"],
+    ["SawarabiMincho", "さわらび明朝", "Sawarabi+Mincho", "Sawarabi Mincho", 400, "jp"],
+    ["ZenOldMincho900", "禅オールド明朝（太）", "Zen+Old+Mincho:wght@900", "Zen Old Mincho", 900, "jp bold"],
+    ["BIZUDPGothic700", "BIZ UDPゴシック（太）", "BIZ+UDPGothic:wght@700", "BIZ UDPGothic", 700, "jp bold"],
+    ["KiwiMaru500", "キウイ丸", "Kiwi+Maru:wght@500", "Kiwi Maru", 500, "jp"],
+    ["TrainOne", "トレイン・ワン", "Train+One", "Train One", 400, "jp bold deco"],
+    ["Yomogi", "よもぎ（手書き）", "Yomogi", "Yomogi", 400, "jp deco"],
+    ["HinaMincho", "ひな明朝", "Hina+Mincho", "Hina Mincho", 400, "jp"],
+    ["NewTegomin", "ニュー手ごみん", "New+Tegomin", "New Tegomin", 400, "jp"],
+    ["KaiseiTokumin", "解星特ミン（太）", "Kaisei+Tokumin:wght@800", "Kaisei Tokumin", 800, "jp bold"],
+    ["AllertaStencil", "Allerta Stencil", "Allerta+Stencil", "Allerta Stencil", 400, "en stencil"],
+    ["StardosStencil", "Stardos Stencil（太）", "Stardos+Stencil:wght@700", "Stardos Stencil", 700, "en stencil bold"],
+    ["BlackOpsOne", "Black Ops One", "Black+Ops+One", "Black Ops One", 400, "en stencil bold"],
+    ["SairaStencil", "Saira Stencil One", "Saira+Stencil+One", "Saira Stencil One", 400, "en stencil"],
+    ["EmblemaOne", "Emblema One", "Emblema+One", "Emblema One", 400, "en stencil deco bold"],
+    ["Anton", "Anton", "Anton", "Anton", 400, "en bold"],
+    ["BebasNeue", "Bebas Neue", "Bebas+Neue", "Bebas Neue", 400, "en bold"],
+    ["Oswald700", "Oswald（太）", "Oswald:wght@700", "Oswald", 700, "en bold"],
+    ["Roboto900", "Roboto Black", "Roboto:wght@900", "Roboto", 900, "en bold"],
+    ["ArchivoBlack", "Archivo Black", "Archivo+Black", "Archivo Black", 400, "en bold"],
+    ["AlfaSlabOne", "Alfa Slab One", "Alfa+Slab+One", "Alfa Slab One", 400, "en bold"],
+    ["RubikMonoOne", "Rubik Mono One", "Rubik+Mono+One", "Rubik Mono One", 400, "en bold"],
+    ["RussoOne", "Russo One", "Russo+One", "Russo One", 400, "en bold"],
+    ["Righteous", "Righteous", "Righteous", "Righteous", 400, "en deco"],
+    ["Orbitron900", "Orbitron（太）", "Orbitron:wght@900", "Orbitron", 900, "en deco bold"],
+    ["Audiowide", "Audiowide", "Audiowide", "Audiowide", 400, "en deco"],
+    ["PermanentMarker", "Permanent Marker", "Permanent+Marker", "Permanent Marker", 400, "en deco"],
+    ["Lobster", "Lobster", "Lobster", "Lobster", 400, "en deco"],
+    ["Pacifico", "Pacifico", "Pacifico", "Pacifico", 400, "en deco"],
+    ["Bangers", "Bangers", "Bangers", "Bangers", 400, "en deco bold"],
+    ["Fredoka700", "Fredoka（太）", "Fredoka:wght@700", "Fredoka", 700, "en bold"],
+    ["Chango", "Chango", "Chango", "Chango", 400, "en deco bold"],
+    ["TitanOne", "Titan One", "Titan+One", "Titan One", 400, "en deco bold"],
+    ["PassionOne", "Passion One", "Passion+One", "Passion One", 400, "en bold"],
+    ["Teko700", "Teko（太）", "Teko:wght@700", "Teko", 700, "en bold"],
+    ["FjallaOne", "Fjalla One", "Fjalla+One", "Fjalla One", 400, "en bold"],
+    ["Playfair900", "Playfair Display（太）", "Playfair+Display:wght@900", "Playfair Display", 900, "en bold"],
+    ["AbrilFatface", "Abril Fatface", "Abril+Fatface", "Abril Fatface", 400, "en bold"],
+    ["Cinzel900", "Cinzel（太）", "Cinzel:wght@900", "Cinzel", 900, "en bold"],
+    ["Rye", "Rye", "Rye", "Rye", 400, "en deco"],
+    ["Bungee", "Bungee", "Bungee", "Bungee", 400, "en deco bold"]
+  ];
+  const FONT_CAT = [
+    { id: "sys-gothicB", name: "端末標準 ゴシック（太字）", fam: SYS_JP, w: 700, tags: "jp bold", sys: true },
+    { id: "sys-gothic", name: "端末標準 ゴシック", fam: SYS_JP, w: 400, tags: "jp", sys: true },
+    { id: "sys-mincho", name: "端末標準 明朝", fam: '"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho","MS PMincho",serif', w: 400, tags: "jp", sys: true },
+    { id: "sys-mono", name: "端末標準 等幅（太字）", fam: 'ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace', w: 700, tags: "en bold", sys: true },
+    ...EXT.map(([id, name, q, fam, w, tags]) => ({ id: "g-" + id, name, q, fam: `"${fam}",${SYS_JP}`, css: fam, w, tags }))
+  ];
+  const LEGACY = { gothicB: "sys-gothicB", gothic: "sys-gothic", mincho: "sys-mincho", mono: "sys-mono" };
+  const fontEntry = (key) => FONT_CAT.find((f) => f.id === (LEGACY[key] || key)) || FONT_CAT[0];
+
+  const fontSampleText = () => ($("txtInput").value.trim() || "切り文字 ABC 123").slice(0, 10);
+  function renderFontList() {
+    const flt = $("fontFilter").value, list = $("fontList"), txt = fontSampleText();
+    list.innerHTML = "";
+    FONT_CAT.filter((e) => flt === "all" || e.tags.includes(flt)).forEach((e) => {
+      const d = document.createElement("div");
+      d.className = "font-item" + (e.id === $("txtFont").value ? " sel" : "");
+      d.innerHTML = `<div class="nm">${esc(e.name)}${e.tags.includes("jp") ? "" : "（欧文のみ）"}</div><div class="sm" style="font-family:${e.fam};font-weight:${e.w}">${esc(txt)}</div>`;
+      d.addEventListener("click", () => { $("txtFont").value = e.id; $("fontSel").textContent = `選択中の書体: ${e.name}`; renderFontList(); });
+      list.appendChild(d);
+    });
+  }
+  let sampleKey = "", sampleTok = 0;
+  const sampleLinks = {};
+  function loadFontSamples() {                       // 見本は、入力した文字だけを含む小さなフォントを取得して表示する
+    const chars = [...new Set([...fontSampleText(), ..."ABab12"])].join("");
+    if (chars === sampleKey) return;
+    sampleKey = chars; const tok = ++sampleTok;
+    const ext = FONT_CAT.filter((e) => !e.sys); let ok = 0, ng = 0;
+    $("fontMsg").textContent = "⏳ 見本の書体を読み込んでいます…（通信が必要です）";
+    const done = () => { if (tok === sampleTok && ok + ng === ext.length) $("fontMsg").innerHTML = ng ? `<span class="warn">⚠️ 見本 ${ok} 件を表示、${ng} 件は取得できませんでした（通信を確認してください。取得できない書体は標準の書体で表示されます）。</span>` : `✅ 見本 ${ok} 件を表示しました。タップで選びます。`; };
+    ext.forEach((e) => {
+      let l = sampleLinks[e.id];
+      if (!l) { l = document.createElement("link"); l.rel = "stylesheet"; document.head.appendChild(l); sampleLinks[e.id] = l; }
+      l.onload = () => { if (tok === sampleTok) { ok++; done(); } };
+      l.onerror = () => { if (tok === sampleTok) { ng++; done(); } };
+      l.href = `https://fonts.googleapis.com/css2?family=${e.q}&text=${encodeURIComponent(chars)}&display=swap`;
+    });
+  }
+  $("fontDetails").addEventListener("toggle", () => { if ($("fontDetails").open) { renderFontList(); loadFontSamples(); } });
+  $("fontFilter").addEventListener("change", renderFontList);
+  let fontTimer = 0;
+  $("txtInput").addEventListener("input", () => { clearTimeout(fontTimer); fontTimer = setTimeout(() => { if ($("fontDetails").open) { renderFontList(); loadFontSamples(); } }, 600); });
+  // 実際に輪郭を作る前に、使う文字を含む書体を取得して読み込み済みにする
+  async function ensureFont(entry, text) {
+    const chars = [...new Set([...text])].join("");
+    await new Promise((resolve, reject) => {
+      const l = document.createElement("link"), t = setTimeout(() => reject(new Error("タイムアウト")), 12000);
+      l.rel = "stylesheet"; l.href = `https://fonts.googleapis.com/css2?family=${entry.q}&text=${encodeURIComponent(chars)}&display=block`;
+      l.onload = () => { clearTimeout(t); resolve(); }; l.onerror = () => { clearTimeout(t); reject(new Error("取得失敗")); };
+      document.head.appendChild(l);
+    });
+    await document.fonts.load(`${entry.w} 100px "${entry.css}"`, chars);
+    if (![...document.fonts].some((f) => f.family.replace(/["']/g, "") === entry.css && f.status === "loaded")) throw new Error("読み込めませんでした");
+  }
 
   /* ---------- AI解析（検算つき・誤りがあればAIに再確認） ---------- */
   const AI_PROMPT = `あなたは板金・プラズマ切断向けの図面解析AIです。手書きまたは製図の写真から部品の外形と穴を読み取り、JSONのみを返してください。
