@@ -3,14 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>アウトライン抽出＆ベクター化 v6.2.1</title>
+<title>アウトライン抽出＆単純化 v6.3.0</title>
 <style>
   body { font-family: sans-serif; margin: 0; padding: 16px; background: #1e293b; color: #f8fafc; }
-  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #0f172a; padding: 14px; border-radius: 8px; margin-bottom: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #0f172a; padding: 14px; border-radius: 8px; margin-bottom: 12px; }
   .badge { margin-left: auto; background: #065f46; color: #6ee7b7; padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: bold; }
   label { font-size: 12px; color: #94a3b8; display: flex; flex-direction: column; gap: 4px; }
   button, input { padding: 7px 12px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 13px; cursor: pointer; }
   button.primary { background: #2563eb; border-color: #2563eb; font-weight: bold; }
+  button.simp { background: #d97706; border-color: #d97706; font-weight: bold; }
   button.save { background: #16a34a; border-color: #16a34a; font-weight: bold; }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
   #info { font-size: 13px; color: #cbd5e1; margin-bottom: 10px; }
@@ -24,11 +25,12 @@
   <label>工程1: 画像を選択
     <input type="file" id="picker" accept="image/*">
   </label>
-  <label>曲線の滑らかさ: <span id="smVal">5</span>
-    <input type="range" id="smRange" min="1" max="10" value="5">
+  <button id="btnExec" class="primary" disabled>工程2: アウトライン抽出</button>
+  <label>単純化の強さ: <span id="spVal">3.0</span>
+    <input type="range" id="spRange" min="1.0" max="10.0" step="0.5" value="3.0">
   </label>
-  <button id="btnExec" class="primary" disabled>工程2: アウトライン抽出を実行</button>
-  <button id="btnShowImg" disabled>元画像を表示</button>
+  <button id="btnSimp" class="simp" disabled>パスの単純化</button>
+  <button id="btnShowImg" disabled>元画像表示</button>
   <button id="btnSave" class="save" disabled>工程3: SVG保存</button>
   <span class="badge" id="status">読込中...</span>
 </div>
@@ -36,15 +38,16 @@
 <div id="info">まずは「工程1: 画像を選択」から画像を取り込んでください</div>
 
 <div class="box">
-  <canvas id="cv" width="600" height="600"></canvas>
+  <canvas id="cv" width="500" height="500"></canvas>
 </div>
 
 <script>
 (function() {
   const picker = document.getElementById('picker');
-  const smRange = document.getElementById('smRange');
-  const smVal = document.getElementById('smVal');
+  const spRange = document.getElementById('spRange');
+  const spVal = document.getElementById('spVal');
   const btnExec = document.getElementById('btnExec');
+  const btnSimp = document.getElementById('btnSimp');
   const btnShowImg = document.getElementById('btnShowImg');
   const btnSave = document.getElementById('btnSave');
   const info = document.getElementById('info');
@@ -54,19 +57,53 @@
 
   let currentImg = null;
   let vectorPaths = new Array();
+  let isSmoothCurve = false;
 
-  smRange.oninput = function() {
-    smVal.textContent = smRange.value;
-    if (currentImg && vectorPaths.length > 0) extractOutline(currentImg);
+  spRange.oninput = function() {
+    spVal.textContent = spRange.value;
   };
 
-  function drawOriginal(img) {
-    const sc = Math.min(1, 650 / Math.max(img.width, img.height));
-    cv.width = Math.round(img.width * sc);
-    cv.height = Math.round(img.height * sc);
+  function drawOriginalImage(img) {
+    const max = 550;
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const w = Math.round(img.width * scale);
+    const h = Math.round(img.height * scale);
+    cv.width = w;
+    cv.height = h;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+  }
+
+  function renderPaths() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    let totalPts = 0;
+
+    for (let k = 0; k < vectorPaths.length; k++) {
+      const pts = vectorPaths[k];
+      const n = pts.length;
+      if (n < 3) continue;
+      totalPts += n;
+      ctx.beginPath();
+
+      if (isSmoothCurve) {
+        ctx.moveTo((pts[n - 1].x + pts[0].x) * 0.5, (pts[n - 1].y + pts[0].y) * 0.5);
+        for (let i = 0; i < n; i++) {
+          const next = pts[(i + 1) % n];
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + next.x) * 0.5, (pts[i].y + next.y) * 0.5);
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+          else ctx.lineTo(pts[i].x, pts[i].y);
+        }
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    return totalPts;
   }
 
   picker.onchange = function(e) {
@@ -78,11 +115,13 @@
       img.onload = function() {
         currentImg = img;
         vectorPaths = new Array();
-        drawOriginal(img);
+        isSmoothCurve = false;
+        drawOriginalImage(img);
         btnExec.disabled = false;
         btnShowImg.disabled = false;
+        btnSimp.disabled = true;
         btnSave.disabled = true;
-        info.textContent = '工程1完了: 画像を取り込みました。「工程2: アウトライン抽出を実行」を押してください。';
+        info.textContent = '工程1完了: 画像を取り込みました。「工程2: アウトライン抽出」を押してください。';
       };
       img.src = ev.target.result;
     };
@@ -91,28 +130,26 @@
 
   btnShowImg.onclick = function() {
     if (!currentImg) return;
-    vectorPaths = new Array();
-    drawOriginal(currentImg);
-    info.textContent = '元画像を表示しています。「工程2: アウトライン抽出を実行」を押してください。';
+    drawOriginalImage(currentImg);
+    info.textContent = '元画像を表示しています。「工程2: アウトライン抽出」を押してください。';
   };
 
   btnExec.onclick = function() {
-    if (currentImg) extractOutline(currentImg);
-  };
-
-  function extractOutline(img) {
-    const sc = Math.min(1, 650 / Math.max(img.width, img.height));
-    const w = Math.round(img.width * sc);
-    const h = Math.round(img.height * sc);
+    if (!currentImg) return;
+    const max = 550;
+    const scale = Math.min(1, max / Math.max(currentImg.width, currentImg.height));
+    const w = Math.round(currentImg.width * scale);
+    const h = Math.round(currentImg.height * scale);
     cv.width = w;
     cv.height = h;
 
     const off = document.createElement('canvas');
-    off.width = w; off.height = h;
+    off.width = w;
+    off.height = h;
     const octx = off.getContext('2d');
     octx.fillStyle = '#ffffff';
     octx.fillRect(0, 0, w, h);
-    octx.drawImage(img, 0, 0, w, h);
+    octx.drawImage(currentImg, 0, 0, w, h);
 
     const d = octx.getImageData(0, 0, w, h).data;
     const bin = new Uint8Array(w * h);
@@ -124,8 +161,9 @@
     }
 
     const edges = new Map();
-    function add(x1, y1, x2, y2) {
-      const k1 = x1 + ',' + y1, k2 = x2 + ',' + y2;
+    function addEdge(x1, y1, x2, y2) {
+      const k1 = x1 + ',' + y1;
+      const k2 = x2 + ',' + y2;
       if (!edges.has(k1)) edges.set(k1, new Array());
       if (!edges.has(k2)) edges.set(k2, new Array());
       edges.get(k1).push({ x: x2, y: y2, k: k2 });
@@ -136,15 +174,18 @@
       for (let x = 0; x < w - 1; x++) {
         const s = (bin[y * w + x] << 3) | (bin[y * w + x + 1] << 2) | (bin[(y + 1) * w + x + 1] << 1) | bin[(y + 1) * w + x];
         if (s === 0 || s === 15) continue;
-        const tx = x + 0.5, ty = y, rx = x + 1, ry = y + 0.5, bx = x + 0.5, by = y + 1, lx = x, ly = y + 0.5;
-        if (s === 1 || s === 14) add(lx, ly, bx, by);
-        else if (s === 2 || s === 13) add(bx, by, rx, ry);
-        else if (s === 3 || s === 12) add(lx, ly, rx, ry);
-        else if (s === 4 || s === 11) add(tx, ty, rx, ry);
-        else if (s === 5) { add(lx, ly, tx, ty); add(bx, by, rx, ry); }
-        else if (s === 6 || s === 9) add(tx, ty, bx, by);
-        else if (s === 7 || s === 8) add(lx, ly, tx, ty);
-        else if (s === 10) { add(tx, ty, rx, ry); add(lx, ly, bx, by); }
+        const tx = x + 0.5, ty = y;
+        const rx = x + 1, ry = y + 0.5;
+        const bx = x + 0.5, by = y + 1;
+        const lx = x, ly = y + 0.5;
+        if (s === 1 || s === 14) addEdge(lx, ly, bx, by);
+        else if (s === 2 || s === 13) addEdge(bx, by, rx, ry);
+        else if (s === 3 || s === 12) addEdge(lx, ly, rx, ry);
+        else if (s === 4 || s === 11) addEdge(tx, ty, rx, ry);
+        else if (s === 5) { addEdge(lx, ly, tx, ty); addEdge(bx, by, rx, ry); }
+        else if (s === 6 || s === 9) addEdge(tx, ty, bx, by);
+        else if (s === 7 || s === 8) addEdge(lx, ly, tx, ty);
+        else if (s === 10) { addEdge(tx, ty, rx, ry); addEdge(lx, ly, bx, by); }
       }
     }
 
@@ -175,14 +216,10 @@
       }
     });
 
-    const level = parseInt(smRange.value, 10);
-    const eps = 0.6 + level * 0.45;
     vectorPaths = new Array();
-
     for (let k = 0; k < rawLoops.length; k++) {
       let pts = rawLoops[k];
-      if (pts.length < 20) continue;
-
+      if (pts.length < 18) continue;
       for (let s = 0; s < 4; s++) {
         const nextPts = new Array();
         for (let i = 0; i < pts.length; i++) {
@@ -193,61 +230,39 @@
         }
         pts = nextPts;
       }
-
-      pts = simplify(pts, eps);
-      if (pts.length < 3) continue;
-
-      const passes = level >= 6 ? 2 : 1;
-      for (let c = 0; c < passes; c++) {
-        const cutPts = new Array();
-        for (let i = 0; i < pts.length; i++) {
-          const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
-          cutPts.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
-          cutPts.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
-        }
-        pts = cutPts;
-      }
+      pts = simplify(pts, 1.2);
       if (pts.length >= 3) vectorPaths.push(pts);
     }
 
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.8;
-    for (let k = 0; k < vectorPaths.length; k++) {
-      const pts = vectorPaths[k];
-      const n = pts.length;
-      ctx.beginPath();
-      ctx.moveTo((pts[n - 1].x + pts[0].x) * 0.5, (pts[n - 1].y + pts[0].y) * 0.5);
-      for (let i = 0; i < n; i++) {
-        const next = pts[(i + 1) % n];
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + next.x) * 0.5, (pts[i].y + next.y) * 0.5);
-      }
-      ctx.closePath();
-      ctx.stroke();
-    }
-
+    isSmoothCurve = false;
+    const count = renderPaths();
+    btnSimp.disabled = vectorPaths.length === 0;
     btnSave.disabled = vectorPaths.length === 0;
-    info.textContent = '工程2完了: ' + vectorPaths.length + ' 本のベジェ曲線パスを抽出しました。';
-  }
+    info.textContent = '工程2完了: ' + vectorPaths.length + ' 本抽出（頂点数: ' + count + '）。次に「パスの単純化」を押して曲線を滑らかにしてください。';
+  };
+
+  btnSimp.onclick = function() {
+    if (vectorPaths.length === 0) return;
+    const eps = parseFloat(spRange.value);
+    for (let k = 0; k < vectorPaths.length; k++) {
+      let pts = simplify(vectorPaths[k], eps);
+      if (pts.length >= 3) {
+        const smoothed = new Array();
+        for (let i = 0; i < pts.length; i++) {
+          const prev = pts[(i - 1 + pts.length) % pts.length];
+          const curr = pts[i];
+          const next = pts[(i + 1) % pts.length];
+          smoothed.push({ x: prev.x * 0.2 + curr.x * 0.6 + next.x * 0.2, y: prev.y * 0.2 + curr.y * 0.6 + next.y * 0.2 });
+        }
+        vectorPaths[k] = smoothed;
+      }
+    }
+    isSmoothCurve = true;
+    const count = renderPaths();
+    info.textContent = '単純化完了: 頂点数を ' + count + ' 個に整理し、ベジェ曲線化しました（重ねて押すとさらに滑らかになります）。';
+  };
 
   function simplify(pts, eps) {
     if (pts.length < 3) return pts;
     let maxD = 0, idx = 0;
     const a = pts[0], b = pts[pts.length - 1];
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const d = Math.abs((b.y - a.y) * pts[i].x - (b.x - a.x) * pts[i].y + b.x * a.y - b.y * a.x) / len;
-      if (d > maxD) { maxD = d; idx = i; }
-    }
-    return maxD > eps ? simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps)) : Array.of(a, b);
-  }
-
-  btnSave.onclick = function() {
-    const lt = String.fromCharCode(60), gt = String.fromCharCode(62), sl = String.fromCharCode(47);
-    const ns = 'http' + String.fromCharCode(58, 47, 47) + 'www.w3.org' + sl + '2000' + sl + 'svg';
-    let xml = lt + 'svg xmlns="' + ns + '" viewBox="0 0 ' + cv.width + ' ' + cv.height + '"' + gt + '\n';
-    for (let k = 0; k < vectorPaths.length; k++) {
-      const pts = vectorPaths[k], n = pts.length;
-      let d = 'M ' + ((pts[n - 1].x + pts[0].x) * 0.5).toFixed(2) + ' ' + ((pts[n - 1].y + pts[0].y) * 0.5).toFixed(2) + ' ';
-      for (let i = 0; i < n; i++) {
-        const next = pts[(i + 1) % n];
