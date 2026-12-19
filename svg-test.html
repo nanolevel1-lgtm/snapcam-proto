@@ -3,244 +3,54 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ベクター化＆パス編集ツール v4.0.0</title>
+<title>画像取り込みテスト v5.0.0</title>
 <style>
-  body { font-family: sans-serif; margin: 0; background: #f3f4f6; color: #1f2937; display: flex; flex-direction: column; height: 100vh; }
-  header { background: #ffffff; padding: 12px 20px; border-bottom: 1px solid #d1d5db; display: flex; align-items: center; justify-content: space-between; }
-  h1 { font-size: 16px; margin: 0; }
-  .status { font-size: 12px; font-weight: bold; padding: 4px 10px; border-radius: 99px; background: #fee2e2; color: #991b1b; }
-  .status.ok { background: #dcfce7; color: #166534; }
-  .main { display: flex; flex: 1; overflow: hidden; }
-  aside { width: 270px; background: #ffffff; border-right: 1px solid #d1d5db; padding: 16px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
-  .box { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-  .box label { font-weight: bold; color: #374151; }
-  input[type="file"] { font-size: 12px; }
-  button { padding: 9px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #ffffff; cursor: pointer; font-size: 13px; font-weight: bold; }
-  button:hover:not(:disabled) { background: #f9fafb; }
-  button.active { background: #2563eb; color: #ffffff; border-color: #2563eb; }
-  button.danger { background: #ef4444; color: #ffffff; border-color: #ef4444; }
-  button.save { background: #10b981; color: #ffffff; border-color: #10b981; }
-  button:disabled { opacity: 0.4; cursor: not-allowed; }
-  .canvas-wrap { flex: 1; display: flex; justify-content: center; align-items: center; padding: 20px; overflow: auto; }
-  canvas { background: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 100%; max-height: 100%; cursor: crosshair; touch-action: none; }
+  body { font-family: sans-serif; margin: 0; padding: 16px; background: #1e293b; color: #f8fafc; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #0f172a; padding: 14px; border-radius: 8px; margin-bottom: 12px; }
+  .badge { margin-left: auto; background: #065f46; color: #6ee7b7; padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: bold; }
+  #info { font-size: 13px; color: #cbd5e1; margin-bottom: 10px; }
+  .box { width: 100%; height: 72vh; background: #ffffff; border-radius: 8px; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+  img { max-width: 95%; max-height: 95%; object-fit: contain; display: none; }
 </style>
 </head>
 <body>
 
-<header>
-  <h1>アウトライン抽出＆パス手直しツール (v4.0.0)</h1>
-  <span id="status" class="status">スクリプト停止中</span>
-</header>
+<div class="bar">
+  <strong>画像取り込みテスト</strong>
+  <input type="file" id="picker" accept="image/*,.svg">
+  <span class="badge" id="status">読込中...</span>
+</div>
 
-<div class="main">
-  <aside>
-    <div class="box">
-      <label>1. 画像(PNG/JPG)またはSVG</label>
-      <input type="file" id="fileInput" accept="image/*,.svg">
-    </div>
+<div id="info">画像ファイルを選択してください</div>
 
-    <div class="box">
-      <label>2. ガタツキ平滑化: <span id="valSmooth">4</span></label>
-      <input type="range" id="rangeSmooth" min="0" max="12" value="4">
-      <label>3. 角の滑らかさ(間引き): <span id="valSimp">2.0</span></label>
-      <input type="range" id="rangeSimp" min="0.5" max="8" step="0.5" value="2.0">
-      <label>4. 小さなゴミ除去: <span id="valNoise">20</span></label>
-      <input type="range" id="rangeNoise" min="4" max="200" step="4" value="20">
-      <button id="btnRetrace" disabled>設定を反映して再変換</button>
-    </div>
-
-    <div class="box">
-      <label>5. 手直しモード</label>
-      <button id="btnModePath" class="active">不要な線を選択して削除</button>
-      <button id="btnModeNode">頂点(青い点)をドラッグ修正</button>
-      <button id="btnDelete" class="danger" disabled>選択した線を削除</button>
-    </div>
-
-    <div class="box" style="margin-top:auto;">
-      <button id="btnSave" class="save" disabled>SVGファイルとして保存</button>
-    </div>
-  </aside>
-
-  <div class="canvas-wrap">
-    <canvas id="canvas" width="600" height="600"></canvas>
-  </div>
+<div class="box">
+  <img id="preview" alt="プレビュー">
 </div>
 
 <script>
 (function() {
-  const statusEl = document.getElementById('status');
-  const canvas = document.getElementById('canvas');
-  const ctx = canvas.getContext('2d');
-  const fileInput = document.getElementById('fileInput');
-  const rangeSmooth = document.getElementById('rangeSmooth');
-  const rangeSimp = document.getElementById('rangeSimp');
-  const rangeNoise = document.getElementById('rangeNoise');
-  const btnRetrace = document.getElementById('btnRetrace');
-  const btnModePath = document.getElementById('btnModePath');
-  const btnModeNode = document.getElementById('btnModeNode');
-  const btnDelete = document.getElementById('btnDelete');
-  const btnSave = document.getElementById('btnSave');
+  const picker = document.getElementById('picker');
+  const preview = document.getElementById('preview');
+  const info = document.getElementById('info');
+  const status = document.getElementById('status');
 
-  let paths = [];
-  let selectedIdx = -1;
-  let dragNodeIdx = -1;
-  let mode = 'path';
-  let loadedImg = null;
-
-  rangeSmooth.oninput = () => document.getElementById('valSmooth').textContent = rangeSmooth.value;
-  rangeSimp.oninput = () => document.getElementById('valSimp').textContent = rangeSimp.value;
-  rangeNoise.oninput = () => document.getElementById('valNoise').textContent = rangeNoise.value;
-
-  btnModePath.onclick = () => { mode = 'path'; btnModePath.className = 'active'; btnModeNode.className = ''; render(); };
-  btnModeNode.onclick = () => { mode = 'node'; btnModeNode.className = 'active'; btnModePath.className = ''; render(); };
-
-  fileInput.onchange = (e) => {
+  picker.onchange = function(e) {
     const file = e.target.files[0];
     if (!file) return;
+
     const reader = new FileReader();
-    if (file.name.toLowerCase().endsWith('.svg')) {
-      loadedImg = null;
-      btnRetrace.disabled = true;
-      reader.onload = (ev) => parseSvg(ev.target.result);
-      reader.readAsText(file);
-    } else {
-      reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => { loadedImg = img; btnRetrace.disabled = false; vectorize(img); };
-        img.src = ev.target.result;
+    reader.onload = function(ev) {
+      preview.onload = function() {
+        preview.style.display = 'block';
+        info.textContent = '読込成功: ' + file.name + ' (' + preview.naturalWidth + ' x ' + preview.naturalHeight + ' px)';
       };
-      reader.readAsDataURL(file);
-    }
+      preview.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
   };
 
-  btnRetrace.onclick = () => { if (loadedImg) vectorize(loadedImg); };
-
-  function parseSvg(text) {
-    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-    const svg = doc.documentElement;
-    const vb = (svg.getAttribute('viewBox') || '0 0 600 600').trim().split(/[\s,]+/).map(Number);
-    canvas.width = vb[2] || 600;
-    canvas.height = vb[3] || 600;
-    paths = [];
-    const pList = svg.getElementsByTagName('path');
-    for (let i = 0; i < pList.length; i++) {
-      const nums = (pList[i].getAttribute('d') || '').match(/-?\d+(\.\d+)?/g);
-      if (nums && nums.length >= 6) {
-        const pts = [];
-        for (let j = 0; j < nums.length - 1; j += 2) {
-          pts.push({ x: parseFloat(nums[j]), y: parseFloat(nums[j + 1]) });
-        }
-        paths.push(pts);
-      }
-    }
-    selectedIdx = -1;
-    syncButtons();
-    render();
-  }
-
-  function vectorize(img) {
-    const maxSide = 500;
-    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-    const w = Math.round(img.width * scale);
-    const h = Math.round(img.height * scale);
-    canvas.width = w;
-    canvas.height = h;
-
-    const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext('2d');
-    octx.fillStyle = '#ffffff';
-    octx.fillRect(0, 0, w, h);
-    octx.drawImage(img, 0, 0, w, h);
-
-    const data = octx.getImageData(0, 0, w, h).data;
-    const bin = new Uint8Array(w * h);
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
-        const idx = (y * w + x) * 4;
-        if ((data[idx] + data[idx + 1] + data[idx + 2]) / 3 < 140) bin[y * w + x] = 1;
-      }
-    }
-
-    const adj = new Map();
-    const link = (x1, y1, x2, y2) => {
-      const k1 = x1 + ',' + y1;
-      const k2 = x2 + ',' + y2;
-      if (!adj.has(k1)) adj.set(k1, []);
-      if (!adj.has(k2)) adj.set(k2, []);
-      adj.get(k1).push({ x: x2, y: y2, k: k2 });
-      adj.get(k2).push({ x: x1, y: y1, k: k1 });
-    };
-
-    for (let y = 0; y < h - 1; y++) {
-      for (let x = 0; x < w - 1; x++) {
-        const c = (bin[y * w + x] << 3) | (bin[y * w + x + 1] << 2) | (bin[(y + 1) * w + x + 1] << 1) | bin[(y + 1) * w + x];
-        if (c === 0 || c === 15) continue;
-        const t = [x + 0.5, y], r = [x + 1, y + 0.5], b = [x + 0.5, y + 1], l = [x, y + 0.5];
-        if (c === 1 || c === 14) link(l[0], l[1], b[0], b[1]);
-        else if (c === 2 || c === 13) link(b[0], b[1], r[0], r[1]);
-        else if (c === 3 || c === 12) link(l[0], l[1], r[0], r[1]);
-        else if (c === 4 || c === 11) link(t[0], t[1], r[0], r[1]);
-        else if (c === 5) { link(l[0], l[1], t[0], t[1]); link(b[0], b[1], r[0], r[1]); }
-        else if (c === 6 || c === 9) link(t[0], t[1], b[0], b[1]);
-        else if (c === 7 || c === 8) link(l[0], l[1], t[0], t[1]);
-        else if (c === 10) { link(t[0], t[1], r[0], r[1]); link(l[0], l[1], b[0], b[1]); }
-      }
-    }
-
-    const visited = new Set();
-    const loops = [];
-    for (const [kStart, list] of adj.entries()) {
-      for (const next of list) {
-        const edgeId = kStart < next.k ? kStart + '_' + next.k : next.k + '_' + kStart;
-        if (visited.has(edgeId)) continue;
-        visited.add(edgeId);
-        const xy = kStart.split(',').map(Number);
-        const loop = [{ x: xy[0], y: xy[1] }, { x: next.x, y: next.y }];
-        let cur = next;
-        while (true) {
-          const nbs = adj.get(cur.k) || [];
-          let found = null;
-          for (const nb of nbs) {
-            const nid = cur.k < nb.k ? cur.k + '_' + nb.k : nb.k + '_' + cur.k;
-            if (!visited.has(nid)) { visited.add(nid); found = nb; break; }
-          }
-          if (!found) break;
-          loop.push({ x: found.x, y: found.y });
-          cur = found;
-        }
-        loops.push(loop);
-      }
-    }
-
-    const sm = parseInt(rangeSmooth.value, 10);
-    const tol = parseFloat(rangeSimp.value);
-    const minLen = parseInt(rangeNoise.value, 10);
-    paths = [];
-
-    for (let pts of loops) {
-      if (pts.length < minLen) continue;
-      for (let s = 0; s < sm; s++) {
-        pts = pts.map((p, i) => {
-          const p0 = pts[(i - 1 + pts.length) % pts.length];
-          const p2 = pts[(i + 1) % pts.length];
-          return { x: p0.x * 0.25 + p.x * 0.5 + p2.x * 0.25, y: p0.y * 0.25 + p.y * 0.5 + p2.y * 0.25 };
-        });
-      }
-      pts = simplify(pts, tol);
-      if (pts.length >= 3) paths.push(pts);
-    }
-
-    selectedIdx = -1;
-    syncButtons();
-    render();
-  }
-
-  function simplify(pts, eps) {
-    if (pts.length < 3) return pts;
-    let maxD = 0, idx = 0;
-    const a = pts[0], b = pts[pts.length - 1];
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const d = Math.abs((b.y - a.y) * pts[i].x - (b.x - a.x) * pts[i].y + b.x * a.y - b.y * a.x) / len;
+  status.textContent = '稼働中 v5.0.0';
+})();
+</script>
+</body>
+</html>
