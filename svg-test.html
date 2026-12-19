@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>アウトライン抽出＆ベクター化 v6.1.0</title>
+<title>アウトライン抽出＆ベクター化 v6.2.0</title>
 <style>
   body { font-family: sans-serif; margin: 0; padding: 16px; background: #1e293b; color: #f8fafc; }
   .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #0f172a; padding: 14px; border-radius: 8px; margin-bottom: 12px; }
@@ -24,8 +24,8 @@
   <label>工程1: 画像を選択
     <input type="file" id="picker" accept="image/*">
   </label>
-  <label>線の滑らかさ: <span id="smVal">4</span>
-    <input type="range" id="smRange" min="0" max="10" value="4">
+  <label>曲線の滑らかさ: <span id="smVal">5</span>
+    <input type="range" id="smRange" min="1" max="10" value="5">
   </label>
   <button id="btnExec" class="primary" disabled>工程2: アウトライン抽出を実行</button>
   <button id="btnShowImg" disabled>元画像を表示</button>
@@ -36,7 +36,7 @@
 <div id="info">まずは「工程1: 画像を選択」から画像を取り込んでください</div>
 
 <div class="box">
-  <canvas id="cv" width="500" height="500"></canvas>
+  <canvas id="cv" width="600" height="600"></canvas>
 </div>
 
 <script>
@@ -57,10 +57,13 @@
 
   smRange.oninput = function() {
     smVal.textContent = smRange.value;
+    if (currentImg && vectorPaths.length > 0) {
+      extractOutline(currentImg);
+    }
   };
 
   function drawOriginalImage(img) {
-    const max = 500;
+    const max = 700;
     const scale = Math.min(1, max / Math.max(img.width, img.height));
     const w = Math.round(img.width * scale);
     const h = Math.round(img.height * scale);
@@ -84,7 +87,7 @@
         btnExec.disabled = false;
         btnShowImg.disabled = false;
         btnSave.disabled = true;
-        info.textContent = '工程1完了: 画像を取り込みました (' + img.width + ' x ' + img.height + ' px)。内容を確認し「工程2: アウトライン抽出を実行」を押してください。';
+        info.textContent = '工程1完了: 画像を取り込みました (' + img.width + ' x ' + img.height + ' px)。「工程2: アウトライン抽出を実行」を押してください。';
       };
       img.src = ev.target.result;
     };
@@ -93,8 +96,9 @@
 
   btnShowImg.onclick = function() {
     if (!currentImg) return;
+    vectorPaths = new Array();
     drawOriginalImage(currentImg);
-    info.textContent = '元画像を表示しています。滑らかさを調整して「工程2: アウトライン抽出を実行」を押してください。';
+    info.textContent = '元画像を表示しています。「工程2: アウトライン抽出を実行」を押してください。';
   };
 
   btnExec.onclick = function() {
@@ -102,7 +106,7 @@
   };
 
   function extractOutline(img) {
-    const max = 500;
+    const max = 700;
     const scale = Math.min(1, max / Math.max(img.width, img.height));
     const w = Math.round(img.width * scale);
     const h = Math.round(img.height * scale);
@@ -182,13 +186,16 @@
       }
     });
 
-    const smCount = parseInt(smRange.value, 10);
+    const level = parseInt(smRange.value, 10);
+    const eps = 0.6 + level * 0.45;
     vectorPaths = new Array();
 
     for (let k = 0; k < rawLoops.length; k++) {
       let pts = rawLoops[k];
-      if (pts.length < 16) continue;
-      for (let s = 0; s < smCount; s++) {
+      if (pts.length < 20) continue;
+
+      // 1. ピクセル階段ノイズ除去
+      for (let s = 0; s < 4; s++) {
         const nextPts = new Array();
         for (let i = 0; i < pts.length; i++) {
           const prev = pts[(i - 1 + pts.length) % pts.length];
@@ -201,26 +208,51 @@
         }
         pts = nextPts;
       }
-      pts = simplify(pts, 1.5);
+
+      // 2. 細かい凸凹の間引き
+      pts = simplify(pts, eps);
+      if (pts.length < 3) continue;
+
+      // 3. 角丸め（Chaikinコーナーカッティング）
+      const cutPasses = level >= 6 ? 2 : 1;
+      for (let c = 0; c < cutPasses; c++) {
+        const cutPts = new Array();
+        for (let i = 0; i < pts.length; i++) {
+          const p0 = pts[i];
+          const p1 = pts[(i + 1) % pts.length];
+          cutPts.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
+          cutPts.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
+        }
+        pts = cutPts;
+      }
+
       if (pts.length >= 3) vectorPaths.push(pts);
     }
 
+    // 2次ベジェ曲線で滑らかに描画
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.8;
     for (let k = 0; k < vectorPaths.length; k++) {
       const pts = vectorPaths[k];
+      const n = pts.length;
+      const mLastX = (pts[n - 1].x + pts[0].x) * 0.5;
+      const mLastY = (pts[n - 1].y + pts[0].y) * 0.5;
+
       ctx.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
-        else ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.moveTo(mLastX, mLastY);
+      for (let i = 0; i < n; i++) {
+        const next = pts[(i + 1) % n];
+        const mx = (pts[i].x + next.x) * 0.5;
+        const my = (pts[i].y + next.y) * 0.5;
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
       }
       ctx.closePath();
       ctx.stroke();
     }
 
     btnSave.disabled = vectorPaths.length === 0;
-    info.textContent = '工程2完了: ' + vectorPaths.length + ' 本の輪郭線を抽出しました。問題なければ「工程3: SVG保存」を押してください。';
+    info.textContent = '工程2完了: ' + vectorPaths.length + ' 本のベジェ曲線パスを抽出しました。スライダーで即座に滑らかさを微調整できます。';
   }
 
   function simplify(pts, eps) {
@@ -242,28 +274,3 @@
     const lt = String.fromCharCode(60);
     const gt = String.fromCharCode(62);
     const colonSlash = String.fromCharCode(58, 47, 47);
-    const slash = String.fromCharCode(47);
-    const ns = 'http' + colonSlash + 'www.w3.org' + slash + '2000' + slash + 'svg';
-    let xml = lt + 'svg xmlns="' + ns + '" viewBox="0 0 ' + cv.width + ' ' + cv.height + '"' + gt + '\n';
-    for (let k = 0; k < vectorPaths.length; k++) {
-      const pts = vectorPaths[k];
-      let d = '';
-      for (let i = 0; i < pts.length; i++) {
-        d += (i === 0 ? 'M ' : 'L ') + pts[i].x.toFixed(2) + ' ' + pts[i].y.toFixed(2) + ' ';
-      }
-      d += 'Z';
-      xml += '  ' + lt + 'path d="' + d + '" fill="none" stroke="#000000" stroke-width="1"' + slash + gt + '\n';
-    }
-    xml += lt + slash + 'svg' + gt;
-
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(Array.of(xml), { type: 'image/svg+xml' }));
-    a.download = 'vector_outline.svg';
-    a.click();
-  };
-
-  status.textContent = '稼働中 v6.1.0';
-})();
-</script>
-</body>
-</html>
