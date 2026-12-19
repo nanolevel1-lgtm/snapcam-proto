@@ -3,8 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SVGベクター化＆パス編集テスト (Step 1)</title>
-<script src="https://jsdelivr.net"></script>
+<title>SVGベクター化＆パス編集テスト (Step 1 修正版)</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -92,17 +91,17 @@
   svg path {
     fill: none;
     stroke: #1e293b;
-    stroke-width: 1.5;
+    stroke-width: 2;
     cursor: pointer;
     transition: stroke 0.1s;
   }
   svg path:hover {
     stroke: #f59e0b;
-    stroke-width: 2.5;
+    stroke-width: 3;
   }
   svg path.selected {
     stroke: #ef4444 !important;
-    stroke-width: 3 !important;
+    stroke-width: 3.5 !important;
   }
   .node-handle {
     fill: #3b82f6;
@@ -136,13 +135,18 @@
       </div>
       
       <div class="control-group">
-        <label>平滑化（ガタツキ除去）: <span id="smooth-val">4.0</span></label>
-        <input type="range" id="smooth-slider" min="0.5" max="15.0" step="0.5" value="4.0">
+        <label>平滑化（ガタツキ除去）: <span id="smooth-val">3</span></label>
+        <input type="range" id="smooth-slider" min="0" max="10" step="1" value="3">
       </div>
 
       <div class="control-group">
-        <label>微小ノイズ除去（点・ゴミ消し）: <span id="speckle-val">20</span></label>
-        <input type="range" id="speckle-slider" min="0" max="200" step="5" value="20">
+        <label>点の間引き（角の滑らかさ）: <span id="simplify-val">2.0</span></label>
+        <input type="range" id="simplify-slider" min="0.5" max="8.0" step="0.5" value="2.0">
+      </div>
+
+      <div class="control-group">
+        <label>微小ノイズ除去（ゴミ消し）: <span id="speckle-val">30</span></label>
+        <input type="range" id="speckle-slider" min="5" max="300" step="5" value="30">
       </div>
 
       <div class="control-group">
@@ -174,10 +178,13 @@
 </div>
 
 <script>
+(function() {
   const fileInput = document.getElementById('file-input');
   const smoothSlider = document.getElementById('smooth-slider');
+  const simplifySlider = document.getElementById('simplify-slider');
   const speckleSlider = document.getElementById('speckle-slider');
   const smoothVal = document.getElementById('smooth-val');
+  const simplifyVal = document.getElementById('simplify-val');
   const speckleVal = document.getElementById('speckle-val');
   const canvasArea = document.getElementById('canvas-area');
   const statusMsg = document.getElementById('status-msg');
@@ -195,6 +202,7 @@
   let draggingNode = null;
 
   smoothSlider.addEventListener('input', () => smoothVal.textContent = smoothSlider.value);
+  simplifySlider.addEventListener('input', () => simplifyVal.textContent = simplifySlider.value);
   speckleSlider.addEventListener('input', () => speckleVal.textContent = speckleSlider.value);
 
   modeSelectBtn.addEventListener('click', () => setMode('select'));
@@ -217,13 +225,14 @@
     const file = e.target.files[0];
     if (!file) return;
 
-    if (file.name.endsWith('.svg') || file.type.includes('svg')) {
+    if (file.name.toLowerCase().endsWith('.svg') || file.type.includes('svg')) {
       currentImageSrc = null;
       btnRetrace.disabled = true;
       const reader = new FileReader();
       reader.onload = (ev) => {
         canvasArea.innerHTML = ev.target.result;
         setupSVGInteractions();
+        statusMsg.textContent = 'SVGを読み込みました。';
       };
       reader.readAsText(file);
     } else {
@@ -241,98 +250,69 @@
     if (currentImageSrc) processImageToSVG(currentImageSrc);
   });
 
+  // 外部ライブラリ不要の自前アウトライン抽出＆スムージングエンジン
   function processImageToSVG(dataUrl) {
-    statusMsg.textContent = '画像を2値化してアウトラインを抽出中...';
+    statusMsg.textContent = '画像を解析してアウトラインを抽出中...';
     const img = new Image();
     img.onload = () => {
+      // 処理速度と精度のバランスを取るため最大幅800pxにリサイズ
+      const maxDim = 800;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        const scale = maxDim / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+
       const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
+      canvas.width = w;
+      canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
 
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const imgData = ctx.getImageData(0, 0, w, h);
       const data = imgData.data;
-      for (let i = 0; i < data.length; i += 4) {
-        const avg = (data[i] + data[i+1] + data[i+2]) / 3;
-        const val = avg < 128 ? 0 : 255;
-        data[i] = data[i+1] = data[i+2] = val;
-        data[i+3] = 255;
+
+      // 2値化グリッド作成 (1=黒, 0=白) 外周1pxは必ず白(0)にして輪郭を閉じさせる
+      const grid = new Uint8Array(w * h);
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = (y * w + x) * 4;
+          const avg = (data[idx] + data[idx+1] + data[idx+2]) / 3;
+          grid[y * w + x] = avg < 140 ? 1 : 0;
+        }
       }
-      ctx.putImageData(imgData, 0, 0);
 
-      const smooth = parseFloat(smoothSlider.value);
-      const speckle = parseInt(speckleSlider.value, 10);
+      // マーチングスクエア法で境界線セグメントを抽出
+      const segments = [];
+      for (let y = 0; y < h - 1; y++) {
+        for (let x = 0; x < w - 1; x++) {
+          const tl = grid[y * w + x];
+          const tr = grid[y * w + (x + 1)];
+          const br = grid[(y + 1) * w + (x + 1)];
+          const bl = grid[(y + 1) * w + x];
+          const state = (tl << 3) | (tr << 2) | (br << 1) | bl;
+          if (state === 0 || state === 15) continue;
 
-      const options = {
-        ltres: smooth,
-        qtres: smooth,
-        pathomit: speckle,
-        colorsampling: 0,
-        numberofcolors: 2,
-        pal: [{r:0,g:0,b:0,a:255}, {r:255,g:255,b:255,a:255}],
-        strokewidth: 1,
-        viewbox: true,
-        desc: false
-      };
+          const top = { x: x + 0.5, y: y };
+          const right = { x: x + 1, y: y + 0.5 };
+          const bottom = { x: x + 0.5, y: y + 1 };
+          const left = { x: x, y: y + 0.5 };
 
-      const svgString = ImageTracer.imagedataToSVG(imgData, options);
-      canvasArea.innerHTML = svgString;
-      
-      const svgEl = canvasArea.querySelector('svg');
-      if (svgEl) {
-        const paths = Array.from(svgEl.querySelectorAll('path'));
-        paths.forEach(p => {
-          const fill = p.getAttribute('fill');
-          if (fill === 'rgb(255,255,255)' || fill === '#ffffff') {
-            p.remove();
+          switch (state) {
+            case 1: case 14: segments.push([left, bottom]); break;
+            case 2: case 13: segments.push([bottom, right]); break;
+            case 3: case 12: segments.push([left, right]); break;
+            case 4: case 11: segments.push([top, right]); break;
+            case 5: segments.push([left, top], [bottom, right]); break;
+            case 6: case 9: segments.push([top, bottom]); break;
+            case 7: case 8: segments.push([left, top]); break;
+            case 10: segments.push([top, right], [left, bottom]); break;
           }
-        });
+        }
       }
-      setupSVGInteractions();
-      statusMsg.textContent = '変換完了！不要な線をクリックして削除、または「頂点の移動・削除」で手直しできます。';
-    };
-    img.src = dataUrl;
-  }
 
-  function setupSVGInteractions() {
-    const svgEl = canvasArea.querySelector('svg');
-    if (!svgEl) return;
-
-    selectedPath = null;
-    btnDeleteSelected.disabled = true;
-    btnDownload.disabled = false;
-    clearNodeHandles();
-
-    const paths = svgEl.querySelectorAll('path');
-    updatePathCount();
-
-    paths.forEach(path => {
-      path.removeAttribute('fill');
-      path.setAttribute('stroke', '#1e293b');
-      
-      path.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectPath(path);
-      });
-    });
-
-    svgEl.addEventListener('click', () => {
-      if (selectedPath) {
-        selectedPath.classList.remove('selected');
-        selectedPath = null;
-        btnDeleteSelected.disabled = true;
-        clearNodeHandles();
-      }
-    });
-  }
-
-  function selectPath(path) {
-    if (selectedPath) selectedPath.classList.remove('selected');
-    selectedPath = path;
-    selectedPath.classList.add('selected');
-    btnDeleteSelected.disabled = false;
-
-    clearNodeHandles();
+      // セグメントを連結して閉じたポリライン（輪郭線）にまとめる
