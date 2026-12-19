@@ -3,48 +3,39 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SVGベクター化＆パス編集テスト v1.0.4</title>
+<title>SVGベクター化＆パス編集テスト v2.0.0</title>
 <style>
-  :root {
-    --bg: #0f172a;
-    --panel: #1e293b;
-    --border: #334155;
-    --text: #f8fafc;
-    --muted: #94a3b8;
-    --accent: #3b82f6;
-    --danger: #ef4444;
-    --ok: #22c55e;
-  }
   * { box-sizing: border-box; }
   body {
     font-family: sans-serif;
     margin: 0;
     padding: 16px;
-    background: var(--bg);
-    color: var(--text);
+    background: #0f172a;
+    color: #f8fafc;
   }
   .container {
     max-width: 1100px;
     margin: 0 auto;
     display: grid;
-    gap: 16px;
+    gap: 14px;
   }
   .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 14px;
   }
   .header-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
-  h1 { font-size: 1.15rem; margin: 0; }
-  .version-badge {
-    background: #334155;
-    color: #38bdf8;
+  h1 { font-size: 1.1rem; margin: 0; }
+  .badge {
+    background: #064e3b;
+    color: #34d399;
+    border: 1px solid #059669;
     font-size: 12px;
     font-weight: bold;
     padding: 4px 10px;
@@ -61,20 +52,20 @@
     flex-direction: column;
     gap: 4px;
     font-size: 12px;
-    color: var(--muted);
+    color: #94a3b8;
   }
   button, input {
-    padding: 8px 14px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid #475569;
     background: #0b1220;
-    color: var(--text);
+    color: #f8fafc;
     font-size: 14px;
     cursor: pointer;
   }
-  button.primary { background: var(--accent); border: none; font-weight: bold; }
-  button.danger { background: var(--danger); border: none; font-weight: bold; }
-  button.ok { background: var(--ok); border: none; color: #000; font-weight: bold; }
+  button.primary { background: #2563eb; border: none; font-weight: bold; }
+  button.danger { background: #dc2626; border: none; font-weight: bold; }
+  button.ok { background: #16a34a; border: none; font-weight: bold; }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
   #canvas-area {
     width: 100%;
@@ -117,7 +108,7 @@
     stroke-width: 3.5 !important;
   }
   .node-handle {
-    fill: #3b82f6;
+    fill: #2563eb;
     stroke: #ffffff;
     stroke-width: 1.5;
     cursor: grab;
@@ -127,7 +118,7 @@
   }
   .status-bar {
     font-size: 13px;
-    color: var(--muted);
+    color: #cbd5e1;
     display: flex;
     justify-content: space-between;
     flex-wrap: wrap;
@@ -141,7 +132,7 @@
   <div class="card">
     <div class="header-row">
       <h1>Step 1: 画像ベクター化（ガタツキ除去）＆ パス手直しテスト</h1>
-      <span class="version-badge">v1.0.4</span>
+      <span class="badge" id="health-badge">読込中...</span>
     </div>
     <div class="toolbar">
       <div class="control-group">
@@ -155,8 +146,8 @@
       </div>
 
       <div class="control-group">
-        <label>点の間引き（角の滑らかさ）: <span id="simplify-val">1.8</span></label>
-        <input type="range" id="simplify-slider" min="0.5" max="8.0" step="0.5" value="1.8">
+        <label>点の間引き（角の滑らかさ）: <span id="simplify-val">2.0</span></label>
+        <input type="range" id="simplify-slider" min="0.5" max="8.0" step="0.5" value="2.0">
       </div>
 
       <div class="control-group">
@@ -185,7 +176,7 @@
 
   <div class="card">
     <div class="status-bar" style="margin-bottom:8px;">
-      <span id="status-msg">準備完了 (v1.0.4)：画像（PNG/JPG）または既存のSVGを選択してください。</span>
+      <span id="status-msg">初期化中...</span>
       <span id="path-count">パス数: 0</span>
     </div>
     <div id="canvas-area"></div>
@@ -193,8 +184,8 @@
 </div>
 
 <script>
-(function() {
-  const SVG_NS = 'http:' + 'https://w3.org';
+window.onload = function() {
+  const badge = document.getElementById('health-badge');
   const fileInput = document.getElementById('file-input');
   const smoothSlider = document.getElementById('smooth-slider');
   const simplifySlider = document.getElementById('simplify-slider');
@@ -217,12 +208,12 @@
   let selectedPath = null;
   let draggingNode = null;
 
-  smoothSlider.addEventListener('input', function() { smoothVal.textContent = smoothSlider.value; });
-  simplifySlider.addEventListener('input', function() { simplifyVal.textContent = simplifySlider.value; });
-  speckleSlider.addEventListener('input', function() { speckleVal.textContent = speckleSlider.value; });
+  smoothSlider.oninput = function() { smoothVal.textContent = smoothSlider.value; };
+  simplifySlider.oninput = function() { simplifyVal.textContent = simplifySlider.value; };
+  speckleSlider.oninput = function() { speckleVal.textContent = speckleSlider.value; };
 
-  modeSelectBtn.addEventListener('click', function() { setMode('select'); });
-  modeNodeBtn.addEventListener('click', function() { setMode('node'); });
+  modeSelectBtn.onclick = function() { setMode('select'); };
+  modeNodeBtn.onclick = function() { setMode('node'); };
 
   function setMode(mode) {
     editMode = mode;
@@ -231,13 +222,13 @@
     clearNodeHandles();
     if (mode === 'node' && selectedPath) {
       renderNodeHandles(selectedPath);
-      statusMsg.textContent = '青い点をドラッグして形を修正できます。点をダブルクリックすると削除できます。';
+      statusMsg.textContent = '青い点をドラッグして移動、ダブルクリックで削除できます。';
     } else {
       statusMsg.textContent = '不要な線をクリックして赤く選択し、「選択パス削除」で消去できます。';
     }
   }
 
-  fileInput.addEventListener('change', function(e) {
+  fileInput.onchange = function(e) {
     const file = e.target.files.item(0);
     if (!file) return;
 
@@ -260,17 +251,17 @@
       };
       reader.readAsDataURL(file);
     }
-  });
+  };
 
-  btnRetrace.addEventListener('click', function() {
+  btnRetrace.onclick = function() {
     if (currentImageSrc) processImageToSVG(currentImageSrc);
-  });
+  };
 
   function processImageToSVG(dataUrl) {
     statusMsg.textContent = '画像を解析してアウトラインを抽出中...';
     const img = new Image();
     img.onload = function() {
-      const maxDim = 600;
+      const maxDim = 550;
       let w = img.width;
       let h = img.height;
       if (w > maxDim || h > maxDim) {
@@ -295,7 +286,9 @@
         for (let x = 1; x < w - 1; x++) {
           const idx = (y * w + x) * 4;
           const avg = (data.at(idx) + data.at(idx + 1) + data.at(idx + 2)) / 3;
-          grid.set(new Uint8Array(Array.of(avg < 140 ? 1 : 0)), y * w + x);
+          if (avg < 140) {
+            grid.set(Uint8Array.of(1), y * w + x);
+          }
         }
       }
 
@@ -319,3 +312,6 @@
           if (state === 1 || state === 14) { segA.push(left); segB.push(bottom); }
           else if (state === 2 || state === 13) { segA.push(bottom); segB.push(right); }
           else if (state === 3 || state === 12) { segA.push(left); segB.push(right); }
+          else if (state === 4 || state === 11) { segA.push(top); segB.push(right); }
+          else if (state === 5) { segA.push(left); segB.push(top); segA.push(bottom); segB.push(right); }
+          else if (state === 6 || state === 9) { segA.push(top); segB.push(bottom); }
