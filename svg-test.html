@@ -3,321 +3,261 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SVGベクター化＆パス編集テスト v2.1.0</title>
+<title>SVGアウトライン抽出＆編集 v3.0.0</title>
 <style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: sans-serif;
-    margin: 0;
-    padding: 16px;
-    background: #0f172a;
-    color: #f8fafc;
-  }
-  .container {
-    max-width: 1100px;
-    margin: 0 auto;
-    display: grid;
-    gap: 14px;
-  }
-  .card {
-    background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 10px;
-    padding: 14px;
-  }
-  .header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px;
-  }
-  h1 { font-size: 1.1rem; margin: 0; }
-  .badge {
-    background: #064e3b;
-    color: #34d399;
-    border: 1px solid #059669;
-    font-size: 12px;
-    font-weight: bold;
-    padding: 4px 10px;
-    border-radius: 999px;
-  }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-  }
-  .control-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 12px;
-    color: #94a3b8;
-  }
-  button, input {
-    padding: 8px 12px;
-    border-radius: 6px;
-    border: 1px solid #475569;
-    background: #0b1220;
-    color: #f8fafc;
-    font-size: 14px;
-    cursor: pointer;
-  }
-  button.primary { background: #2563eb; border: none; font-weight: bold; }
-  button.danger { background: #dc2626; border: none; font-weight: bold; }
-  button.ok { background: #16a34a; border: none; font-weight: bold; }
+  body { font-family: sans-serif; margin: 0; padding: 12px; background: #111827; color: #f3f4f6; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1f2937; padding: 12px; border-radius: 8px; margin-bottom: 10px; }
+  .badge { background: #065f46; color: #6ee7b7; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; margin-left: auto; }
+  label { font-size: 12px; color: #9ca3af; display: flex; flex-direction: column; gap: 3px; }
+  button, input { padding: 6px 10px; border-radius: 6px; border: 1px solid #374151; background: #111827; color: #fff; font-size: 13px; cursor: pointer; }
+  button.on { background: #2563eb; border-color: #2563eb; font-weight: bold; }
+  button.del { background: #dc2626; border-color: #dc2626; }
+  button.save { background: #16a34a; border-color: #16a34a; font-weight: bold; }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
-  #canvas-area {
-    width: 100%;
-    height: 65vh;
-    background-color: #ffffff;
-    background-image: 
-      linear-gradient(45deg, #f1f5f9 25%, transparent 25%), 
-      linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), 
-      linear-gradient(45deg, transparent 75%, #f1f5f9 75%), 
-      linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
-    background-size: 20px 20px;
-    background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
-    border-radius: 8px;
-    overflow: hidden;
-    position: relative;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    touch-action: none;
-  }
-  #canvas-area svg {
-    max-width: 95%;
-    max-height: 95%;
-    width: auto;
-    height: auto;
-    overflow: visible;
-  }
-  #canvas-area svg path {
-    fill: none;
-    stroke: #1e293b;
-    stroke-width: 2;
-    cursor: pointer;
-  }
-  #canvas-area svg path:hover {
-    stroke: #f59e0b;
-    stroke-width: 3;
-  }
-  #canvas-area svg path.selected {
-    stroke: #ef4444 !important;
-    stroke-width: 3.5 !important;
-  }
-  .node-handle {
-    fill: #2563eb;
-    stroke: #ffffff;
-    stroke-width: 1.5;
-    cursor: grab;
-  }
-  .node-handle:hover {
-    fill: #ef4444;
-  }
-  .status-bar {
-    font-size: 13px;
-    color: #cbd5e1;
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+  #wrap { width: 100%; height: 72vh; background: #fff; border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+  canvas { max-width: 100%; max-height: 100%; touch-action: none; cursor: crosshair; }
+  #msg { font-size: 13px; color: #d1d5db; margin-bottom: 8px; }
 </style>
 </head>
 <body>
 
-<svg id="svg-template" style="display:none;" viewBox="0 0 100 100">
-  <path d="M 0 0"></path>
-  <circle cx="0" cy="0" r="4"></circle>
-</svg>
-
-<div class="container">
-  <div class="card">
-    <div class="header-row">
-      <h1>Step 1: 画像ベクター化（ガタツキ除去）＆ パス手直しテスト</h1>
-      <span class="badge" id="health-badge">読込中...</span>
-    </div>
-    <div class="toolbar">
-      <div class="control-group">
-        <label>1. 画像(PNG/JPG)またはSVGを読込</label>
-        <input type="file" id="file-input" accept="image/*,.svg">
-      </div>
-      
-      <div class="control-group">
-        <label>平滑化（ガタツキ除去）: <span id="smooth-val">3</span></label>
-        <input type="range" id="smooth-slider" min="0" max="10" step="1" value="3">
-      </div>
-
-      <div class="control-group">
-        <label>点の間引き（角の滑らかさ）: <span id="simplify-val">2.0</span></label>
-        <input type="range" id="simplify-slider" min="0.5" max="8.0" step="0.5" value="2.0">
-      </div>
-
-      <div class="control-group">
-        <label>微小ノイズ除去（ゴミ消し）: <span id="speckle-val">25</span></label>
-        <input type="range" id="speckle-slider" min="5" max="300" step="5" value="25">
-      </div>
-
-      <div class="control-group">
-        <label>操作モード</label>
-        <div style="display:flex; gap:6px;">
-          <button id="mode-select" class="primary">パス選択 / 削除</button>
-          <button id="mode-node">頂点（角）の移動・削除</button>
-        </div>
-      </div>
-
-      <div class="control-group">
-        <label>編集アクション</label>
-        <div style="display:flex; gap:6px;">
-          <button id="btn-delete-selected" class="danger" disabled>選択パス削除</button>
-          <button id="btn-retrace" disabled>設定で再変換</button>
-          <button id="btn-download" class="ok" disabled>SVG保存</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="status-bar" style="margin-bottom:8px;">
-      <span id="status-msg">初期化中...</span>
-      <span id="path-count">パス数: 0</span>
-    </div>
-    <div id="canvas-area"></div>
-  </div>
+<div class="bar">
+  <label>画像(PNG/JPG)またはSVG
+    <input type="file" id="file" accept="image/*,.svg">
+  </label>
+  <label>平滑化(ガタツキ除去): <span id="v-sm">4</span>
+    <input type="range" id="r-sm" min="0" max="12" value="4">
+  </label>
+  <label>間引き(角の滑らかさ): <span id="v-sp">2.0</span>
+    <input type="range" id="r-sp" min="0.5" max="8" step="0.5" value="2.0">
+  </label>
+  <label>ゴミ除去: <span id="v-ns">20</span>
+    <input type="range" id="r-ns" min="4" max="200" step="4" value="20">
+  </label>
+  <button id="m-path" class="on">線を選択</button>
+  <button id="m-node">頂点を編集</button>
+  <button id="b-del" class="del" disabled>選択線を削除</button>
+  <button id="b-re" disabled>再変換</button>
+  <button id="b-save" class="save" disabled>SVG保存</button>
+  <span class="badge" id="ver">読込中...</span>
 </div>
 
+<div id="msg">ファイルを選択してください（PNG / JPG / SVG 対応）</div>
+<div id="wrap"><canvas id="cv" width="600" height="600"></canvas></div>
+
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-  const tplSvg = document.getElementById('svg-template');
-  const tplPath = tplSvg.querySelector('path');
-  const tplCircle = tplSvg.querySelector('circle');
+(function() {
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const msg = document.getElementById('msg');
+  const fileIn = document.getElementById('file');
+  const rSm = document.getElementById('r-sm');
+  const rSp = document.getElementById('r-sp');
+  const rNs = document.getElementById('r-ns');
+  const bDel = document.getElementById('b-del');
+  const bRe = document.getElementById('b-re');
+  const bSave = document.getElementById('b-save');
+  const mPath = document.getElementById('m-path');
+  const mNode = document.getElementById('m-node');
 
-  const badge = document.getElementById('health-badge');
-  const fileInput = document.getElementById('file-input');
-  const smoothSlider = document.getElementById('smooth-slider');
-  const simplifySlider = document.getElementById('simplify-slider');
-  const speckleSlider = document.getElementById('speckle-slider');
-  const smoothVal = document.getElementById('smooth-val');
-  const simplifyVal = document.getElementById('simplify-val');
-  const speckleVal = document.getElementById('speckle-val');
-  const canvasArea = document.getElementById('canvas-area');
-  const statusMsg = document.getElementById('status-msg');
-  const pathCountEl = document.getElementById('path-count');
+  let paths = [];
+  let selIdx = -1;
+  let dragPt = -1;
+  let mode = 'path';
+  let lastImg = null;
 
-  const modeSelectBtn = document.getElementById('mode-select');
-  const modeNodeBtn = document.getElementById('mode-node');
-  const btnDeleteSelected = document.getElementById('btn-delete-selected');
-  const btnRetrace = document.getElementById('btn-retrace');
-  const btnDownload = document.getElementById('btn-download');
+  rSm.oninput = () => document.getElementById('v-sm').textContent = rSm.value;
+  rSp.oninput = () => document.getElementById('v-sp').textContent = rSp.value;
+  rNs.oninput = () => document.getElementById('v-ns').textContent = rNs.value;
 
-  let currentImageSrc = null;
-  let editMode = 'select';
-  let selectedPath = null;
-  let draggingNode = null;
+  mPath.onclick = () => { mode = 'path'; mPath.className = 'on'; mNode.className = ''; draw(); };
+  mNode.onclick = () => { mode = 'node'; mNode.className = 'on'; mPath.className = ''; draw(); };
 
-  smoothSlider.oninput = function() { smoothVal.textContent = smoothSlider.value; };
-  simplifySlider.oninput = function() { simplifyVal.textContent = simplifySlider.value; };
-  speckleSlider.oninput = function() { speckleVal.textContent = speckleSlider.value; };
-
-  modeSelectBtn.onclick = function() { setMode('select'); };
-  modeNodeBtn.onclick = function() { setMode('node'); };
-
-  function setMode(mode) {
-    editMode = mode;
-    modeSelectBtn.className = mode === 'select' ? 'primary' : '';
-    modeNodeBtn.className = mode === 'node' ? 'primary' : '';
-    clearNodeHandles();
-    if (mode === 'node' && selectedPath) {
-      renderNodeHandles(selectedPath);
-      statusMsg.textContent = '青い点をドラッグして移動、ダブルクリックで削除できます。';
+  fileIn.onchange = function(e) {
+    const f = e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    if (f.name.toLowerCase().endsWith('.svg')) {
+      lastImg = null;
+      bRe.disabled = true;
+      reader.onload = ev => loadSVGText(ev.target.result);
+      reader.readAsText(f);
     } else {
-      statusMsg.textContent = '不要な線をクリックして赤く選択し、「選択パス削除」で消去できます。';
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => { lastImg = img; bRe.disabled = false; traceImage(img); };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
     }
+  };
+
+  bRe.onclick = () => { if (lastImg) traceImage(lastImg); };
+
+  function loadSVGText(txt) {
+    const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+    const svg = doc.querySelector('svg');
+    if (!svg) { msg.textContent = 'SVGの解析に失敗しました'; return; }
+    const vb = (svg.getAttribute('viewBox') || '0 0 600 600').split(/[\s,]+/).map(Number);
+    cv.width = vb[2] || 600;
+    cv.height = vb[3] || 600;
+    paths = [];
+    svg.querySelectorAll('path').forEach(p => {
+      const nums = (p.getAttribute('d') || '').match(/-?\d+(\.\d+)?/g);
+      if (nums && nums.length >= 6) {
+        const pts = [];
+        for (let i = 0; i < nums.length - 1; i += 2) pts.push({ x: parseFloat(nums[i]), y: parseFloat(nums[i+1]) });
+        paths.push(pts);
+      }
+    });
+    selIdx = -1;
+    updateUI();
+    draw();
+    msg.textContent = 'SVG読込完了（パス数: ' + paths.length + '）';
   }
 
-  fileInput.onchange = function(e) {
-    const file = e.target.files.item(0);
-    if (!file) return;
+  function traceImage(img) {
+    const max = 500;
+    const sc = Math.min(1, max / Math.max(img.width, img.height));
+    const w = Math.round(img.width * sc);
+    const h = Math.round(img.height * sc);
+    cv.width = w;
+    cv.height = h;
 
-    if (file.name.toLowerCase().endsWith('.svg') || file.type.indexOf('svg') !== -1) {
-      currentImageSrc = null;
-      btnRetrace.disabled = true;
-      const reader = new FileReader();
-      reader.onload = function(ev) {
-        canvasArea.innerHTML = ev.target.result;
-        setupSVGInteractions();
-        statusMsg.textContent = 'SVGを読み込みました: ' + file.name;
-      };
-      reader.readAsText(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = function(ev) {
-        currentImageSrc = ev.target.result;
-        btnRetrace.disabled = false;
-        processImageToSVG(currentImageSrc);
-      };
-      reader.readAsDataURL(file);
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const octx = off.getContext('2d');
+    octx.fillStyle = '#fff';
+    octx.fillRect(0, 0, w, h);
+    octx.drawImage(img, 0, 0, w, h);
+
+    const d = octx.getImageData(0, 0, w, h).data;
+    const bin = new Uint8Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = (y * w + x) * 4;
+        if ((d[i] + d[i+1] + d[i+2]) / 3 < 140) bin[y * w + x] = 1;
+      }
     }
-  };
 
-  btnRetrace.onclick = function() {
-    if (currentImageSrc) processImageToSVG(currentImageSrc);
-  };
+    const edges = new Map();
+    const addEdge = (x1, y1, x2, y2) => {
+      const k1 = x1 + ',' + y1, k2 = x2 + ',' + y2;
+      if (!edges.has(k1)) edges.set(k1, []);
+      if (!edges.has(k2)) edges.set(k2, []);
+      edges.get(k1).push({ x: x2, y: y2, k: k2 });
+      edges.get(k2).push({ x: x1, y: y1, k: k1 });
+    };
 
-  function processImageToSVG(dataUrl) {
-    statusMsg.textContent = '画像を解析してアウトラインを抽出中...';
-    const img = new Image();
-    img.onload = function() {
-      const maxDim = 550;
-      let w = img.width;
-      let h = img.height;
-      if (w > maxDim || h > maxDim) {
-        const scale = maxDim / Math.max(w, h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
+    for (let y = 0; y < h - 1; y++) {
+      for (let x = 0; x < w - 1; x++) {
+        const s = (bin[y*w+x]<<3) | (bin[y*w+x+1]<<2) | (bin[(y+1)*w+x+1]<<1) | bin[(y+1)*w+x];
+        if (s === 0 || s === 15) continue;
+        const t = [x+0.5, y], r = [x+1, y+0.5], b = [x+0.5, y+1], l = [x, y+0.5];
+        if (s===1||s===14) addEdge(...l,...b);
+        else if (s===2||s===13) addEdge(...b,...r);
+        else if (s===3||s===12) addEdge(...l,...r);
+        else if (s===4||s===11) addEdge(...t,...r);
+        else if (s===5) { addEdge(...l,...t); addEdge(...b,...r); }
+        else if (s===6||s===9) addEdge(...t,...b);
+        else if (s===7||s===8) addEdge(...l,...t);
+        else if (s===10) { addEdge(...t,...r); addEdge(...l,...b); }
       }
+    }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-
-      const imgData = ctx.getImageData(0, 0, w, h);
-      const data = imgData.data;
-
-      const grid = new Uint8Array(w * h);
-      for (let y = 1; y < h - 1; y++) {
-        for (let x = 1; x < w - 1; x++) {
-          const idx = (y * w + x) * 4;
-          const avg = (data.at(idx) + data.at(idx + 1) + data.at(idx + 2)) / 3;
-          if (avg < 140) {
-            grid.set(Uint8Array.of(1), y * w + x);
+    const used = new Set();
+    const raw = [];
+    for (const [startK, list] of edges.entries()) {
+      for (const next of list) {
+        const ek = startK < next.k ? startK + '|' + next.k : next.k + '|' + startK;
+        if (used.has(ek)) continue;
+        used.add(ek);
+        const [sx, sy] = startK.split(',').map(Number);
+        const loop = [{ x: sx, y: sy }, { x: next.x, y: next.y }];
+        let curr = next;
+        while (true) {
+          const nbs = edges.get(curr.k) || [];
+          let found = null;
+          for (const nb of nbs) {
+            const nek = curr.k < nb.k ? curr.k + '|' + nb.k : nb.k + '|' + curr.k;
+            if (!used.has(nek)) { used.add(nek); found = nb; break; }
           }
+          if (!found) break;
+          loop.push({ x: found.x, y: found.y });
+          curr = found;
         }
+        raw.push(loop);
       }
+    }
 
-      const segA = new Array();
-      const segB = new Array();
+    const smIter = parseInt(rSm.value, 10);
+    const tol = parseFloat(rSp.value);
+    const minN = parseInt(rNs.value, 10);
+    paths = [];
 
-      for (let y = 0; y < h - 1; y++) {
-        for (let x = 0; x < w - 1; x++) {
-          const tl = grid.at(y * w + x);
-          const tr = grid.at(y * w + (x + 1));
-          const br = grid.at((y + 1) * w + (x + 1));
-          const bl = grid.at((y + 1) * w + x);
-          const state = (tl << 3) | (tr << 2) | (br << 1) | bl;
-          if (state === 0 || state === 15) continue;
+    for (let pts of raw) {
+      if (pts.length < minN) continue;
+      for (let it = 0; it < smIter; it++) {
+        pts = pts.map((p, i) => {
+          const prev = pts[(i - 1 + pts.length) % pts.length];
+          const next = pts[(i + 1) % pts.length];
+          return { x: prev.x*0.25 + p.x*0.5 + next.x*0.25, y: prev.y*0.25 + p.y*0.5 + next.y*0.25 };
+        });
+      }
+      pts = rdp(pts, tol);
+      if (pts.length >= 3) paths.push(pts);
+    }
 
-          const top = { x: x + 0.5, y: y };
-          const right = { x: x + 1, y: y + 0.5 };
-          const bottom = { x: x + 0.5, y: y + 1 };
-          const left = { x: x, y: y + 0.5 };
+    selIdx = -1;
+    updateUI();
+    draw();
+    msg.textContent = '抽出完了（パス数: ' + paths.length + '） / クリックで選択・編集できます';
+  }
 
-          if (state === 1 || state === 14) { segA.push(left); segB.push(bottom); }
-          else if (state === 2 || state === 13) { segA.push(bottom); segB.push(right); }
-          else if (state === 3 || state === 12) { segA.push(left); segB.push(right); }
+  function rdp(pts, eps) {
+    if (pts.length < 3) return pts;
+    let maxD = 0, idx = 0;
+    const a = pts[0], b = pts[pts.length - 1];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = Math.abs((b.y - a.y)*pts[i].x - (b.x - a.x)*pts[i].y + b.x*a.y - b.y*a.x) / Math.hypot(b.x - a.x, b.y - a.y || 1);
+      if (d > maxD) { maxD = d; idx = i; }
+    }
+    return maxD > eps ? rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps)) : [a, b];
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    paths.forEach((pts, idx) => {
+      ctx.beginPath();
+      pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.closePath();
+      ctx.strokeStyle = idx === selIdx ? '#ef4444' : '#111827';
+      ctx.lineWidth = idx === selIdx ? 2.5 : 1.5;
+      ctx.stroke();
+
+      if (idx === selIdx && mode === 'node') {
+        pts.forEach(p => {
+          ctx.fillStyle = '#2563eb';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    });
+  }
+
+  function getPos(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height) };
+  }
+
+  cv.onpointerdown = function(e) {
+    const p = getPos(e);
+    if (mode === 'node' && selIdx >= 0) {
+      const pts = paths[selIdx];
+      dragPt = pts.findIndex(pt => Math.hypot(pt.x - p.x, pt.y - p.y) < 10);
+      if (dragPt >= 0) { cv.setPointerCapture(e.pointerId); return; }
+    }
+    let best = -1, minDist = 12;
+    paths.forEach((pts, idx) => {
+      pts.forEach(pt => {
