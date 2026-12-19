@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>アウトライン抽出＆ベクター化 v6.2.2</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#1e293b;color:#f8fafc}.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:#0f172a;padding:14px;border-radius:8px;margin-bottom:12px}label{font-size:12px;color:#cbd5e1;display:flex;flex-direction:column;gap:5px}button,input{padding:8px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:white;font-size:13px}input[type=file]{max-width:240px}input[type=range]{padding:0;width:140px;accent-color:#38bdf8}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#2563eb}.simplify{background:#6d28d9}.save{background:#15803d}.badge{margin-left:auto;border-radius:30px;background:#92400e;padding:7px 12px;font-size:12px;font-weight:700}.stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}.stat{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 16px;font-size:12px;color:#cbd5e1}.stat strong{display:block;font-size:19px;color:white;margin-top:4px}#info{font-size:13px;margin:10px 0;line-height:1.6}#errorBox{display:none;white-space:pre-wrap;overflow-wrap:anywhere;background:#450a0a;border:1px solid #dc2626;color:#fecaca;padding:12px;border-radius:8px;margin:10px 0}.box{height:68vh;min-height:280px;background:white;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}canvas{max-width:95%;max-height:95%;object-fit:contain}button:focus-visible,input:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
+</style></head><body>
+<div class="bar">
+<label>工程1: 画像を選択<input type="file" id="picker" accept="image/*"></label>
+<label>線の滑らかさ: <span id="smVal">4</span><input type="range" id="smRange" min="0" max="10" value="4"></label>
+<button type="button" id="btnExec" class="primary" disabled>工程2: アウトライン抽出</button>
+<button type="button" id="btnShowImg" disabled>元画像を表示</button>
+<label>パス単純化の強さ: <span id="simpleVal">1.5</span><input type="range" id="simpleRange" min="0.1" max="10" step="0.1" value="1.5"></label>
+<button type="button" id="btnSimplify" class="simplify" disabled>工程3: パスを単純化</button>
+<button type="button" id="btnUndo" disabled>単純化を元に戻す</button>
+<button type="button" id="btnSave" class="save" disabled>工程4: SVG保存</button>
+<span id="status" class="badge">初期化待機中</span>
+</div>
+<div class="stats"><div class="stat">輪郭線の数<strong id="statPaths">0</strong></div><div class="stat">元のポイント数<strong id="statBefore">0</strong></div><div class="stat">現在のポイント数<strong id="statAfter">0</strong></div><div class="stat">ポイント削減率<strong id="statReduction">0.0%</strong></div></div>
+<div id="errorBox" role="alert"></div><div id="info" aria-live="polite">アプリを初期化しています。</div>
+<div class="box"><canvas id="cv" width="500" height="500"></canvas></div>
+<script>
+// メイン処理と独立したエラー表示。メインに構文エラーがあっても通知を受け取る。
+(function(){
+  var badge=document.getElementById('status'), box=document.getElementById('errorBox');
+  window.showAppError=function(message){badge.textContent='エラー';badge.style.background='#991b1b';box.style.display='block';box.textContent=String(message);};
+  window.addEventListener('error',function(e){window.showAppError('JavaScriptエラー: '+e.message+'\n行: '+e.lineno+' 列: '+e.colno);});
+  window.addEventListener('unhandledrejection',function(e){window.showAppError('非同期エラー: '+String(e.reason));});
+  badge.textContent='診断起動済み';badge.style.background='#1d4ed8';
+})();
+</script>
+<script>
+(function(){'use strict';
+const $=id=>document.getElementById(id);
+const picker=$('picker'),sm=$('smRange'),simp=$('simpleRange'),cv=$('cv'),ctx=cv.getContext('2d');
+const exec=$('btnExec'),show=$('btnShowImg'),simplifyBtn=$('btnSimplify'),undo=$('btnUndo'),save=$('btnSave');
+if(!ctx)throw Error('Canvasが利用できません');
+let image=null, paths=[], originals=[], loadToken=0;
+function status(text,color='#065f46'){$('status').textContent=text;$('status').style.background=color;}
+function message(text){$('info').textContent=text;}
+function copy(a){return a.map(p=>p.map(q=>({x:q.x,y:q.y})));}
+function count(a){return a.reduce((n,p)=>n+p.length,0);}
+function stats(){const a=count(originals),b=count(paths);$('statPaths').textContent=paths.length;$('statBefore').textContent=a.toLocaleString();$('statAfter').textContent=b.toLocaleString();$('statReduction').textContent=(a?100*(1-b/a):0).toFixed(1)+'%';}
+function reset(){paths=[];originals=[];simplifyBtn.disabled=true;undo.disabled=true;save.disabled=true;stats();}
+sm.addEventListener('input',()=>{$('smVal').textContent=sm.value;});
+simp.addEventListener('input',()=>{$('simpleVal').textContent=simp.value;});
+function size(img){const scale=Math.min(1,500/Math.max(img.naturalWidth,img.naturalHeight));return [Math.max(1,Math.round(img.naturalWidth*scale)),Math.max(1,Math.round(img.naturalHeight*scale))];}
+function drawImage(img){const [w,h]=size(img);cv.width=w;cv.height=h;ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);}
+function drawPaths(){ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);ctx.strokeStyle='#0f172a';ctx.lineWidth=1.8;for(const p of paths){if(p.length<3)continue;ctx.beginPath();ctx.moveTo(p[0].x,p[0].y);for(let i=1;i<p.length;i++)ctx.lineTo(p[i].x,p[i].y);ctx.closePath();ctx.stroke();}}
+picker.addEventListener('change',function(){const file=picker.files&&picker.files[0];if(!file)return;const token=++loadToken;image=null;reset();exec.disabled=true;show.disabled=true;status('画像読込中','#92400e');message('画像を読み込んでいます。');const reader=new FileReader();reader.onerror=()=>{if(token!==loadToken)return;status('読込失敗','#991b1b');message('ファイルの読み込みに失敗しました。');};reader.onload=()=>{if(token!==loadToken)return;const img=new Image();img.onerror=()=>{if(token!==loadToken)return;status('画像形式エラー','#991b1b');message('画像を表示できません。JPEG・PNGなどを試してください。');};img.onload=()=>{if(token!==loadToken)return;try{drawImage(img);image=img;exec.disabled=false;show.disabled=false;status('稼働中 v6.2.2');message('工程1完了: '+img.naturalWidth+' × '+img.naturalHeight+' px。工程2を実行してください。');}catch(e){window.showAppError('画像表示エラー: '+e.message);}};img.src=reader.result;};reader.readAsDataURL(file);});
+show.addEventListener('click',()=>{if(image){drawImage(image);message('元画像を表示しています。パスデータは保持されています。');}});
+function edgeKey(a,b){return a<b?a+'|'+b:b+'|'+a;}
+function extract(){if(!image)return;reset();status('輪郭抽出中','#92400e');const [w,h]=size(image);const off=document.createElement('canvas');off.width=w;off.height=h;const oc=off.getContext('2d');if(!oc)throw Error('処理用Canvasが利用できません');oc.fillStyle='#fff';oc.fillRect(0,0,w,h);oc.drawImage(image,0,0,w,h);const d=oc.getImageData(0,0,w,h).data,bin=new Uint8Array(w*h);
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=(y*w+x)*4;if((d[i]+d[i+1]+d[i+2])/3<140)bin[y*w+x]=1;}
+const edges=new Map();function add(x1,y1,x2,y2){const a=x1+','+y1,b=x2+','+y2;if(!edges.has(a))edges.set(a,[]);if(!edges.has(b))edges.set(b,[]);edges.get(a).push({x:x2,y:y2,k:b});edges.get(b).push({x:x1,y:y1,k:a});}
+for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){const s=(bin[y*w+x]<<3)|(bin[y*w+x+1]<<2)|(bin[(y+1)*w+x+1]<<1)|bin[(y+1)*w+x];if(s===0||s===15)continue;const t=[x+.5,y],r=[x+1,y+.5],b=[x+.5,y+1],l=[x,y+.5];const join=(a,c)=>add(a[0],a[1],c[0],c[1]);if(s===1||s===14)join(l,b);else if(s===2||s===13)join(b,r);else if(s===3||s===12)join(l,r);else if(s===4||s===11)join(t,r);else if(s===5){join(l,t);join(b,r);}else if(s===6||s===9)join(t,b);else if(s===7||s===8)join(l,t);else if(s===10){join(t,r);join(l,b);}}
+const used=new Set(),loops=[];edges.forEach((list,start)=>{for(const next of list){const k=edgeKey(start,next.k);if(used.has(k))continue;used.add(k);const a=start.split(',').map(Number),loop=[{x:a[0],y:a[1]}];let cur=next,closed=false;while(true){if(cur.k===start){closed=true;break;}loop.push({x:cur.x,y:cur.y});const nbs=edges.get(cur.k)||[];let found=null;for(const nb of nbs){const ek=edgeKey(cur.k,nb.k);if(!used.has(ek)){used.add(ek);found=nb;break;}}if(!found)break;cur=found;}if(closed&&loop.length>=16)loops.push(loop);}});
+const times=Number(sm.value);for(let p of loops){for(let j=0;j<times;j++){p=p.map((q,i)=>{const prev=p[(i+p.length-1)%p.length],next=p[(i+1)%p.length];return {x:.25*prev.x+.5*q.x+.25*next.x,y:.25*prev.y+.5*q.y+.25*next.y};});}paths.push(p);}originals=copy(paths);cv.width=w;cv.height=h;drawPaths();stats();simplifyBtn.disabled=!paths.length;save.disabled=!paths.length;status('稼働中 v6.2.2');message('工程2完了: '+paths.length+' 本の輪郭線を抽出しました。');}
+exec.addEventListener('click',()=>{try{extract();}catch(e){window.showAppError('輪郭抽出エラー: '+e.message);}});
+function segDist(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;if(!den)return Math.hypot(p.x-a.x,p.y-a.y);const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/den));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);}
+function rdp(p,eps){if(p.length<=2)return p.slice();const keep=new Uint8Array(p.length);keep[0]=keep[p.length-1]=1;const stack=[[0,p.length-1]];while(stack.length){const [a,b]=stack.pop();let best=0,at=-1;for(let i=a+1;i<b;i++){const d=segDist(p[i],p[a],p[b]);if(d>best){best=d;at=i;}}if(at>=0&&best>eps){keep[at]=1;stack.push([a,at],[at,b]);}}return p.filter((_,i)=>keep[i]);}
+function closedRdp(p,eps){if(p.length<=3)return p.slice();let a=0,b=0,best=-1;for(let i=1;i<p.length;i++){const d=Math.hypot(p[i].x-p[0].x,p[i].y-p[0].y);if(d>best){best=d;a=i;}}best=-1;for(let i=0;i<p.length;i++){const d=Math.hypot(p[i].x-p[a].x,p[i].y-p[a].y);if(d>best){best=d;b=i;}}if(a===b)return p.slice();const arc1=[],arc2=[];for(let i=a;;i=(i+1)%p.length){arc1.push(p[i]);if(i===b)break;}for(let i=b;;i=(i+1)%p.length){arc2.push(p[i]);if(i===a)break;}const result=rdp(arc1,eps).concat(rdp(arc2,eps).slice(1,-1));return result.length>=3?result:p.slice();}
+simplifyBtn.addEventListener('click',()=>{try{paths=originals.map(p=>closedRdp(p,Number(simp.value)));drawPaths();stats();undo.disabled=false;save.disabled=!paths.length;message('工程3完了: '+count(originals).toLocaleString()+' → '+count(paths).toLocaleString()+' ポイント。');}catch(e){window.showAppError('単純化エラー: '+e.message);}});
+undo.addEventListener('click',()=>{paths=copy(originals);drawPaths();stats();undo.disabled=true;message('単純化前のパスに戻しました。');});
+save.addEventListener('click',()=>{try{if(!paths.length)return;let xml='<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+cv.width+' '+cv.height+'" width="'+cv.width+'" height="'+cv.height+'">\n';for(const p of paths){if(p.length<3)continue;const d=p.map((q,i)=>(i?'L ':'M ')+q.x.toFixed(2)+' '+q.y.toFixed(2)).join(' ')+' Z';xml+='<path d="'+d+'" fill="none" stroke="#000" stroke-width="1" stroke-linejoin="round"/>\n';}xml+='</svg>';const url=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='vector_outline_v6.2.2.svg';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);message('工程4完了: SVGを保存しました。');}catch(e){window.showAppError('SVG保存エラー: '+e.message);}});
+stats();status('稼働中 v6.2.2');message('初期化完了。工程1から画像を選択してください。');
+})();
+</script></body></html>
