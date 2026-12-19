@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SVGベクター化＆パス編集テスト v2.0.0</title>
+<title>SVGベクター化＆パス編集テスト v2.1.0</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -128,6 +128,11 @@
 </head>
 <body>
 
+<svg id="svg-template" style="display:none;" viewBox="0 0 100 100">
+  <path d="M 0 0"></path>
+  <circle cx="0" cy="0" r="4"></circle>
+</svg>
+
 <div class="container">
   <div class="card">
     <div class="header-row">
@@ -184,7 +189,11 @@
 </div>
 
 <script>
-window.onload = function() {
+document.addEventListener('DOMContentLoaded', function() {
+  const tplSvg = document.getElementById('svg-template');
+  const tplPath = tplSvg.querySelector('path');
+  const tplCircle = tplSvg.querySelector('circle');
+
   const badge = document.getElementById('health-badge');
   const fileInput = document.getElementById('file-input');
   const smoothSlider = document.getElementById('smooth-slider');
@@ -312,6 +321,3 @@ window.onload = function() {
           if (state === 1 || state === 14) { segA.push(left); segB.push(bottom); }
           else if (state === 2 || state === 13) { segA.push(bottom); segB.push(right); }
           else if (state === 3 || state === 12) { segA.push(left); segB.push(right); }
-          else if (state === 4 || state === 11) { segA.push(top); segB.push(right); }
-          else if (state === 5) { segA.push(left); segB.push(top); segA.push(bottom); segB.push(right); }
-          else if (state === 6 || state === 9) { segA.push(top); segB.push(bottom); }
