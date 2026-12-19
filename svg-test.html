@@ -3,53 +3,241 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>画像取り込みテスト v5.0.0</title>
+<title>アウトライン抽出＆ベクター化 v6.0.0</title>
 <style>
   body { font-family: sans-serif; margin: 0; padding: 16px; background: #1e293b; color: #f8fafc; }
   .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #0f172a; padding: 14px; border-radius: 8px; margin-bottom: 12px; }
   .badge { margin-left: auto; background: #065f46; color: #6ee7b7; padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: bold; }
+  label { font-size: 12px; color: #94a3b8; display: flex; flex-direction: column; gap: 4px; }
+  button, input { padding: 7px 12px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 13px; cursor: pointer; }
+  button.save { background: #16a34a; border-color: #16a34a; font-weight: bold; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
   #info { font-size: 13px; color: #cbd5e1; margin-bottom: 10px; }
   .box { width: 100%; height: 72vh; background: #ffffff; border-radius: 8px; display: flex; justify-content: center; align-items: center; overflow: hidden; }
-  img { max-width: 95%; max-height: 95%; object-fit: contain; display: none; }
+  canvas { max-width: 95%; max-height: 95%; object-fit: contain; }
 </style>
 </head>
 <body>
 
 <div class="bar">
-  <strong>画像取り込みテスト</strong>
-  <input type="file" id="picker" accept="image/*,.svg">
+  <label>1. 画像を選択 (PNG / JPG)
+    <input type="file" id="picker" accept="image/*">
+  </label>
+  <label>2. 線の滑らかさ (ガタツキ除去): <span id="smVal">4</span>
+    <input type="range" id="smRange" min="0" max="10" value="4">
+  </label>
+  <button id="btnRetry" disabled>滑らかさを反映</button>
+  <button id="btnSave" class="save" disabled>ベクター(SVG)保存</button>
   <span class="badge" id="status">読込中...</span>
 </div>
 
-<div id="info">画像ファイルを選択してください</div>
+<div id="info">画像ファイルを選択すると自動でアウトラインを抽出します</div>
 
 <div class="box">
-  <img id="preview" alt="プレビュー">
+  <canvas id="cv" width="500" height="500"></canvas>
 </div>
 
 <script>
 (function() {
   const picker = document.getElementById('picker');
-  const preview = document.getElementById('preview');
+  const smRange = document.getElementById('smRange');
+  const smVal = document.getElementById('smVal');
+  const btnRetry = document.getElementById('btnRetry');
+  const btnSave = document.getElementById('btnSave');
   const info = document.getElementById('info');
   const status = document.getElementById('status');
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+
+  let currentImg = null;
+  let vectorPaths = new Array();
+
+  smRange.oninput = function() {
+    smVal.textContent = smRange.value;
+  };
 
   picker.onchange = function(e) {
     const file = e.target.files[0];
     if (!file) return;
-
     const reader = new FileReader();
     reader.onload = function(ev) {
-      preview.onload = function() {
-        preview.style.display = 'block';
-        info.textContent = '読込成功: ' + file.name + ' (' + preview.naturalWidth + ' x ' + preview.naturalHeight + ' px)';
+      const img = new Image();
+      img.onload = function() {
+        currentImg = img;
+        btnRetry.disabled = false;
+        extractOutline(img);
       };
-      preview.src = ev.target.result;
+      img.src = ev.target.result;
     };
     reader.readAsDataURL(file);
   };
 
-  status.textContent = '稼働中 v5.0.0';
+  btnRetry.onclick = function() {
+    if (currentImg) extractOutline(currentImg);
+  };
+
+  function extractOutline(img) {
+    const max = 500;
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const w = Math.round(img.width * scale);
+    const h = Math.round(img.height * scale);
+    cv.width = w;
+    cv.height = h;
+
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext('2d');
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, w, h);
+    octx.drawImage(img, 0, 0, w, h);
+
+    const d = octx.getImageData(0, 0, w, h).data;
+    const bin = new Uint8Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = (y * w + x) * 4;
+        if ((d[i] + d[i + 1] + d[i + 2]) / 3 < 140) bin[y * w + x] = 1;
+      }
+    }
+
+    const edges = new Map();
+    function addEdge(x1, y1, x2, y2) {
+      const k1 = x1 + ',' + y1;
+      const k2 = x2 + ',' + y2;
+      if (!edges.has(k1)) edges.set(k1, new Array());
+      if (!edges.has(k2)) edges.set(k2, new Array());
+      edges.get(k1).push({ x: x2, y: y2, k: k2 });
+      edges.get(k2).push({ x: x1, y: y1, k: k1 });
+    }
+
+    for (let y = 0; y < h - 1; y++) {
+      for (let x = 0; x < w - 1; x++) {
+        const s = (bin[y * w + x] << 3) | (bin[y * w + x + 1] << 2) | (bin[(y + 1) * w + x + 1] << 1) | bin[(y + 1) * w + x];
+        if (s === 0 || s === 15) continue;
+        const tx = x + 0.5, ty = y;
+        const rx = x + 1, ry = y + 0.5;
+        const bx = x + 0.5, by = y + 1;
+        const lx = x, ly = y + 0.5;
+        if (s === 1 || s === 14) addEdge(lx, ly, bx, by);
+        else if (s === 2 || s === 13) addEdge(bx, by, rx, ry);
+        else if (s === 3 || s === 12) addEdge(lx, ly, rx, ry);
+        else if (s === 4 || s === 11) addEdge(tx, ty, rx, ry);
+        else if (s === 5) { addEdge(lx, ly, tx, ty); addEdge(bx, by, rx, ry); }
+        else if (s === 6 || s === 9) addEdge(tx, ty, bx, by);
+        else if (s === 7 || s === 8) addEdge(lx, ly, tx, ty);
+        else if (s === 10) { addEdge(tx, ty, rx, ry); addEdge(lx, ly, bx, by); }
+      }
+    }
+
+    const used = new Set();
+    const rawLoops = new Array();
+    edges.forEach(function(list, startK) {
+      for (let i = 0; i < list.length; i++) {
+        const next = list[i];
+        const ek = startK < next.k ? startK + '|' + next.k : next.k + '|' + startK;
+        if (used.has(ek)) continue;
+        used.add(ek);
+        const sp = startK.split(',');
+        const loop = Array.of({ x: parseFloat(sp[0]), y: parseFloat(sp[1]) }, { x: next.x, y: next.y });
+        let curr = next;
+        while (true) {
+          const nbs = edges.get(curr.k) || new Array();
+          let found = null;
+          for (let j = 0; j < nbs.length; j++) {
+            const nb = nbs[j];
+            const nek = curr.k < nb.k ? curr.k + '|' + nb.k : nb.k + '|' + curr.k;
+            if (!used.has(nek)) { used.add(nek); found = nb; break; }
+          }
+          if (!found) break;
+          loop.push({ x: found.x, y: found.y });
+          curr = found;
+        }
+        rawLoops.push(loop);
+      }
+    });
+
+    const smCount = parseInt(smRange.value, 10);
+    vectorPaths = new Array();
+
+    for (let k = 0; k < rawLoops.length; k++) {
+      let pts = rawLoops[k];
+      if (pts.length < 16) continue;
+      for (let s = 0; s < smCount; s++) {
+        const nextPts = new Array();
+        for (let i = 0; i < pts.length; i++) {
+          const prev = pts[(i - 1 + pts.length) % pts.length];
+          const curr = pts[i];
+          const next = pts[(i + 1) % pts.length];
+          nextPts.push({
+            x: prev.x * 0.25 + curr.x * 0.5 + next.x * 0.25,
+            y: prev.y * 0.25 + curr.y * 0.5 + next.y * 0.25
+          });
+        }
+        pts = nextPts;
+      }
+      pts = simplify(pts, 1.5);
+      if (pts.length >= 3) vectorPaths.push(pts);
+    }
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    for (let k = 0; k < vectorPaths.length; k++) {
+      const pts = vectorPaths[k];
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+        else ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    btnSave.disabled = vectorPaths.length === 0;
+    info.textContent = 'ベクター化完了: ' + vectorPaths.length + ' 本の輪郭線を抽出しました (' + w + ' x ' + h + ')';
+  }
+
+  function simplify(pts, eps) {
+    if (pts.length < 3) return pts;
+    let maxD = 0, idx = 0;
+    const a = pts[0], b = pts[pts.length - 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = Math.abs((b.y - a.y) * pts[i].x - (b.x - a.x) * pts[i].y + b.x * a.y - b.y * a.x) / len;
+      if (d > maxD) { maxD = d; idx = i; }
+    }
+    if (maxD > eps) {
+      return simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps));
+    }
+    return Array.of(a, b);
+  }
+
+  btnSave.onclick = function() {
+    const lt = String.fromCharCode(60);
+    const gt = String.fromCharCode(62);
+    const colonSlash = String.fromCharCode(58, 47, 47);
+    const slash = String.fromCharCode(47);
+    const ns = 'http' + colonSlash + 'www.w3.org' + slash + '2000' + slash + 'svg';
+    let xml = lt + 'svg xmlns="' + ns + '" viewBox="0 0 ' + cv.width + ' ' + cv.height + '"' + gt + '\n';
+    for (let k = 0; k < vectorPaths.length; k++) {
+      const pts = vectorPaths[k];
+      let d = '';
+      for (let i = 0; i < pts.length; i++) {
+        d += (i === 0 ? 'M ' : 'L ') + pts[i].x.toFixed(2) + ' ' + pts[i].y.toFixed(2) + ' ';
+      }
+      d += 'Z';
+      xml += '  ' + lt + 'path d="' + d + '" fill="none" stroke="#000000" stroke-width="1"' + slash + gt + '\n';
+    }
+    xml += lt + slash + 'svg' + gt;
+
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(Array.of(xml), { type: 'image/svg+xml' }));
+    a.download = 'vector_outline.svg';
+    a.click();
+  };
+
+  status.textContent = '稼働中 v6.0.0';
 })();
 </script>
 </body>
