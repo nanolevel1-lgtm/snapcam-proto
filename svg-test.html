@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SVGベクター化＆パス編集テスト (軽量・完全動作版)</title>
+<title>SVGベクター化＆パス編集テスト v1.0.3</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -35,7 +35,21 @@
     border-radius: 12px;
     padding: 16px;
   }
-  h1 { font-size: 1.15rem; margin: 0 0 12px 0; }
+  .header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  h1 { font-size: 1.15rem; margin: 0; }
+  .version-badge {
+    background: #334155;
+    color: #38bdf8;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
   .toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -125,7 +139,10 @@
 
 <div class="container">
   <div class="card">
-    <h1>Step 1: 画像ベクター化（ガタツキ除去）＆ パス手直しテスト</h1>
+    <div class="header-row">
+      <h1>Step 1: 画像ベクター化（ガタツキ除去）＆ パス手直しテスト</h1>
+      <span class="version-badge">v1.0.3</span>
+    </div>
     <div class="toolbar">
       <div class="control-group">
         <label>1. 画像(PNG/JPG)またはSVGを読込</label>
@@ -220,27 +237,31 @@ window.addEventListener('DOMContentLoaded', function() {
   }
 
   fileInput.addEventListener('change', function(e) {
-    const file = e.target.files.item(0);
-    if (!file) return;
+    try {
+      const file = e.target.files.item(0);
+      if (!file) return;
 
-    if (file.name.toLowerCase().endsWith('.svg') || file.type.indexOf('svg') !== -1) {
-      currentImageSrc = null;
-      btnRetrace.disabled = true;
-      const reader = new FileReader();
-      reader.onload = function(ev) {
-        canvasArea.innerHTML = ev.target.result;
-        setupSVGInteractions();
-        statusMsg.textContent = 'SVGを読み込みました。';
-      };
-      reader.readAsText(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = function(ev) {
-        currentImageSrc = ev.target.result;
-        btnRetrace.disabled = false;
-        processImageToSVG(currentImageSrc);
-      };
-      reader.readAsDataURL(file);
+      if (file.name.toLowerCase().endsWith('.svg') || file.type.indexOf('svg') !== -1) {
+        currentImageSrc = null;
+        btnRetrace.disabled = true;
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+          canvasArea.innerHTML = ev.target.result;
+          setupSVGInteractions();
+          statusMsg.textContent = 'SVGを読み込みました: ' + file.name;
+        };
+        reader.readAsText(file);
+      } else {
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+          currentImageSrc = ev.target.result;
+          btnRetrace.disabled = false;
+          processImageToSVG(currentImageSrc);
+        };
+        reader.readAsDataURL(file);
+      }
+    } catch (err) {
+      statusMsg.textContent = '読み込みエラー: ' + err.message;
     }
   });
 
@@ -252,55 +273,51 @@ window.addEventListener('DOMContentLoaded', function() {
     statusMsg.textContent = '画像を解析してアウトラインを抽出中...';
     const img = new Image();
     img.onload = function() {
-      const maxDim = 600;
-      let w = img.width;
-      let h = img.height;
-      if (w > maxDim || h > maxDim) {
-        const scale = maxDim / Math.max(w, h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-
-      const imgData = ctx.getImageData(0, 0, w, h);
-      const data = imgData.data;
-
-      const grid = new Uint8Array(w * h);
-      for (let y = 1; y < h - 1; y++) {
-        for (let x = 1; x < w - 1; x++) {
-          const idx = (y * w + x) * 4;
-          const avg = (data.at(idx) + data.at(idx + 1) + data.at(idx + 2)) / 3;
-          grid.set(avg < 140 ? new Uint8Array(new Array(1).fill(1)) : new Uint8Array(new Array(1).fill(0)), y * w + x);
+      try {
+        const maxDim = 600;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
         }
-      }
 
-      const segA = new Array();
-      const segB = new Array();
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
 
-      for (let y = 0; y < h - 1; y++) {
-        for (let x = 0; x < w - 1; x++) {
-          const tl = grid.at(y * w + x);
-          const tr = grid.at(y * w + (x + 1));
-          const br = grid.at((y + 1) * w + (x + 1));
-          const bl = grid.at((y + 1) * w + x);
-          const state = (tl << 3) | (tr << 2) | (br << 1) | bl;
-          if (state === 0 || state === 15) continue;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
 
-          const top = { x: x + 0.5, y: y };
-          const right = { x: x + 1, y: y + 0.5 };
-          const bottom = { x: x + 0.5, y: y + 1 };
-          const left = { x: x, y: y + 0.5 };
+        const grid = new Uint8Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const idx = (y * w + x) * 4;
+            const avg = (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
+            grid[y * w + x] = avg < 140 ? 1 : 0;
+          }
+        }
 
-          if (state === 1 || state === 14) { segA.push(left); segB.push(bottom); }
-          else if (state === 2 || state === 13) { segA.push(bottom); segB.push(right); }
-          else if (state === 3 || state === 12) { segA.push(left); segB.push(right); }
-          else if (state === 4 || state === 11) { segA.push(top); segB.push(right); }
-          else if (state === 5) { segA.push(left); segB.push(top); segA.push(bottom); segB.push(right); }
-          else if (state === 6 || state === 9) { segA.push(top); segB.push(bottom); }
+        const segA = [];
+        const segB = [];
+
+        for (let y = 0; y < h - 1; y++) {
+          for (let x = 0; x < w - 1; x++) {
+            const tl = grid[y * w + x];
+            const tr = grid[y * w + (x + 1)];
+            const br = grid[(y + 1) * w + (x + 1)];
+            const bl = grid[(y + 1) * w + x];
+            const state = (tl << 3) | (tr << 2) | (br << 1) | bl;
+            if (state === 0 || state === 15) continue;
+
+            const top = { x: x + 0.5, y: y };
+            const right = { x: x + 1, y: y + 0.5 };
+            const bottom = { x: x + 0.5, y: y + 1 };
+            const left = { x: x, y: y + 0.5 };
+
+            if (state === 1 || state === 14) { segA.push(left); segB.push(bottom); }
