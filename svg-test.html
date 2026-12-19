@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>アウトライン抽出＆ベクター化 v6.2.0</title>
+<title>アウトライン抽出＆ベクター化 v6.2.1</title>
 <style>
   body { font-family: sans-serif; margin: 0; padding: 16px; background: #1e293b; color: #f8fafc; }
   .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #0f172a; padding: 14px; border-radius: 8px; margin-bottom: 12px; }
@@ -57,21 +57,16 @@
 
   smRange.oninput = function() {
     smVal.textContent = smRange.value;
-    if (currentImg && vectorPaths.length > 0) {
-      extractOutline(currentImg);
-    }
+    if (currentImg && vectorPaths.length > 0) extractOutline(currentImg);
   };
 
-  function drawOriginalImage(img) {
-    const max = 700;
-    const scale = Math.min(1, max / Math.max(img.width, img.height));
-    const w = Math.round(img.width * scale);
-    const h = Math.round(img.height * scale);
-    cv.width = w;
-    cv.height = h;
+  function drawOriginal(img) {
+    const sc = Math.min(1, 650 / Math.max(img.width, img.height));
+    cv.width = Math.round(img.width * sc);
+    cv.height = Math.round(img.height * sc);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
   }
 
   picker.onchange = function(e) {
@@ -83,11 +78,11 @@
       img.onload = function() {
         currentImg = img;
         vectorPaths = new Array();
-        drawOriginalImage(img);
+        drawOriginal(img);
         btnExec.disabled = false;
         btnShowImg.disabled = false;
         btnSave.disabled = true;
-        info.textContent = '工程1完了: 画像を取り込みました (' + img.width + ' x ' + img.height + ' px)。「工程2: アウトライン抽出を実行」を押してください。';
+        info.textContent = '工程1完了: 画像を取り込みました。「工程2: アウトライン抽出を実行」を押してください。';
       };
       img.src = ev.target.result;
     };
@@ -97,7 +92,7 @@
   btnShowImg.onclick = function() {
     if (!currentImg) return;
     vectorPaths = new Array();
-    drawOriginalImage(currentImg);
+    drawOriginal(currentImg);
     info.textContent = '元画像を表示しています。「工程2: アウトライン抽出を実行」を押してください。';
   };
 
@@ -106,16 +101,14 @@
   };
 
   function extractOutline(img) {
-    const max = 700;
-    const scale = Math.min(1, max / Math.max(img.width, img.height));
-    const w = Math.round(img.width * scale);
-    const h = Math.round(img.height * scale);
+    const sc = Math.min(1, 650 / Math.max(img.width, img.height));
+    const w = Math.round(img.width * sc);
+    const h = Math.round(img.height * sc);
     cv.width = w;
     cv.height = h;
 
     const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
+    off.width = w; off.height = h;
     const octx = off.getContext('2d');
     octx.fillStyle = '#ffffff';
     octx.fillRect(0, 0, w, h);
@@ -131,9 +124,8 @@
     }
 
     const edges = new Map();
-    function addEdge(x1, y1, x2, y2) {
-      const k1 = x1 + ',' + y1;
-      const k2 = x2 + ',' + y2;
+    function add(x1, y1, x2, y2) {
+      const k1 = x1 + ',' + y1, k2 = x2 + ',' + y2;
       if (!edges.has(k1)) edges.set(k1, new Array());
       if (!edges.has(k2)) edges.set(k2, new Array());
       edges.get(k1).push({ x: x2, y: y2, k: k2 });
@@ -144,18 +136,15 @@
       for (let x = 0; x < w - 1; x++) {
         const s = (bin[y * w + x] << 3) | (bin[y * w + x + 1] << 2) | (bin[(y + 1) * w + x + 1] << 1) | bin[(y + 1) * w + x];
         if (s === 0 || s === 15) continue;
-        const tx = x + 0.5, ty = y;
-        const rx = x + 1, ry = y + 0.5;
-        const bx = x + 0.5, by = y + 1;
-        const lx = x, ly = y + 0.5;
-        if (s === 1 || s === 14) addEdge(lx, ly, bx, by);
-        else if (s === 2 || s === 13) addEdge(bx, by, rx, ry);
-        else if (s === 3 || s === 12) addEdge(lx, ly, rx, ry);
-        else if (s === 4 || s === 11) addEdge(tx, ty, rx, ry);
-        else if (s === 5) { addEdge(lx, ly, tx, ty); addEdge(bx, by, rx, ry); }
-        else if (s === 6 || s === 9) addEdge(tx, ty, bx, by);
-        else if (s === 7 || s === 8) addEdge(lx, ly, tx, ty);
-        else if (s === 10) { addEdge(tx, ty, rx, ry); addEdge(lx, ly, bx, by); }
+        const tx = x + 0.5, ty = y, rx = x + 1, ry = y + 0.5, bx = x + 0.5, by = y + 1, lx = x, ly = y + 0.5;
+        if (s === 1 || s === 14) add(lx, ly, bx, by);
+        else if (s === 2 || s === 13) add(bx, by, rx, ry);
+        else if (s === 3 || s === 12) add(lx, ly, rx, ry);
+        else if (s === 4 || s === 11) add(tx, ty, rx, ry);
+        else if (s === 5) { add(lx, ly, tx, ty); add(bx, by, rx, ry); }
+        else if (s === 6 || s === 9) add(tx, ty, bx, by);
+        else if (s === 7 || s === 8) add(lx, ly, tx, ty);
+        else if (s === 10) { add(tx, ty, rx, ry); add(lx, ly, bx, by); }
       }
     }
 
@@ -194,65 +183,51 @@
       let pts = rawLoops[k];
       if (pts.length < 20) continue;
 
-      // 1. ピクセル階段ノイズ除去
       for (let s = 0; s < 4; s++) {
         const nextPts = new Array();
         for (let i = 0; i < pts.length; i++) {
           const prev = pts[(i - 1 + pts.length) % pts.length];
           const curr = pts[i];
           const next = pts[(i + 1) % pts.length];
-          nextPts.push({
-            x: prev.x * 0.25 + curr.x * 0.5 + next.x * 0.25,
-            y: prev.y * 0.25 + curr.y * 0.5 + next.y * 0.25
-          });
+          nextPts.push({ x: prev.x * 0.25 + curr.x * 0.5 + next.x * 0.25, y: prev.y * 0.25 + curr.y * 0.5 + next.y * 0.25 });
         }
         pts = nextPts;
       }
 
-      // 2. 細かい凸凹の間引き
       pts = simplify(pts, eps);
       if (pts.length < 3) continue;
 
-      // 3. 角丸め（Chaikinコーナーカッティング）
-      const cutPasses = level >= 6 ? 2 : 1;
-      for (let c = 0; c < cutPasses; c++) {
+      const passes = level >= 6 ? 2 : 1;
+      for (let c = 0; c < passes; c++) {
         const cutPts = new Array();
         for (let i = 0; i < pts.length; i++) {
-          const p0 = pts[i];
-          const p1 = pts[(i + 1) % pts.length];
+          const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
           cutPts.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
           cutPts.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
         }
         pts = cutPts;
       }
-
       if (pts.length >= 3) vectorPaths.push(pts);
     }
 
-    // 2次ベジェ曲線で滑らかに描画
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.8;
     for (let k = 0; k < vectorPaths.length; k++) {
       const pts = vectorPaths[k];
       const n = pts.length;
-      const mLastX = (pts[n - 1].x + pts[0].x) * 0.5;
-      const mLastY = (pts[n - 1].y + pts[0].y) * 0.5;
-
       ctx.beginPath();
-      ctx.moveTo(mLastX, mLastY);
+      ctx.moveTo((pts[n - 1].x + pts[0].x) * 0.5, (pts[n - 1].y + pts[0].y) * 0.5);
       for (let i = 0; i < n; i++) {
         const next = pts[(i + 1) % n];
-        const mx = (pts[i].x + next.x) * 0.5;
-        const my = (pts[i].y + next.y) * 0.5;
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + next.x) * 0.5, (pts[i].y + next.y) * 0.5);
       }
       ctx.closePath();
       ctx.stroke();
     }
 
     btnSave.disabled = vectorPaths.length === 0;
-    info.textContent = '工程2完了: ' + vectorPaths.length + ' 本のベジェ曲線パスを抽出しました。スライダーで即座に滑らかさを微調整できます。';
+    info.textContent = '工程2完了: ' + vectorPaths.length + ' 本のベジェ曲線パスを抽出しました。';
   }
 
   function simplify(pts, eps) {
@@ -264,13 +239,15 @@
       const d = Math.abs((b.y - a.y) * pts[i].x - (b.x - a.x) * pts[i].y + b.x * a.y - b.y * a.x) / len;
       if (d > maxD) { maxD = d; idx = i; }
     }
-    if (maxD > eps) {
-      return simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps));
-    }
-    return Array.of(a, b);
+    return maxD > eps ? simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps)) : Array.of(a, b);
   }
 
   btnSave.onclick = function() {
-    const lt = String.fromCharCode(60);
-    const gt = String.fromCharCode(62);
-    const colonSlash = String.fromCharCode(58, 47, 47);
+    const lt = String.fromCharCode(60), gt = String.fromCharCode(62), sl = String.fromCharCode(47);
+    const ns = 'http' + String.fromCharCode(58, 47, 47) + 'www.w3.org' + sl + '2000' + sl + 'svg';
+    let xml = lt + 'svg xmlns="' + ns + '" viewBox="0 0 ' + cv.width + ' ' + cv.height + '"' + gt + '\n';
+    for (let k = 0; k < vectorPaths.length; k++) {
+      const pts = vectorPaths[k], n = pts.length;
+      let d = 'M ' + ((pts[n - 1].x + pts[0].x) * 0.5).toFixed(2) + ' ' + ((pts[n - 1].y + pts[0].y) * 0.5).toFixed(2) + ' ';
+      for (let i = 0; i < n; i++) {
+        const next = pts[(i + 1) % n];
