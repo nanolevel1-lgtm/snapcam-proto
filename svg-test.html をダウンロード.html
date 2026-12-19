@@ -2,13 +2,14 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>パスの単純化(3次ベジェ化) v7.0.0</title>
+<title>画像トレース(作成)＆拡張 v9.0.0</title>
 <style>
   body { font-family: sans-serif; margin: 12px; background: #1e293b; color: #f8fafc; }
   .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #0f172a; padding: 12px; border-radius: 8px; margin-bottom: 10px; }
   button, input { padding: 6px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 13px; cursor: pointer; }
-  button.on { background: #2563eb; border-color: #2563eb; font-weight: bold; }
+  button.exec { background: #2563eb; border-color: #2563eb; font-weight: bold; }
   button.ok { background: #16a34a; border-color: #16a34a; font-weight: bold; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
   .badge { margin-left: auto; background: #065f46; color: #6ee7b7; padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: bold; }
   .box { background: #fff; border-radius: 8px; height: 74vh; display: flex; justify-content: center; align-items: center; overflow: hidden; }
   canvas { max-width: 96%; max-height: 96%; object-fit: contain; }
@@ -16,67 +17,58 @@
 </head>
 <body>
 <div class="bar">
-  <input type="file" id="f" accept="image/*,.svg">
-  <label>曲線の精度(単純化): <span id="sv">3.5</span> <input type="range" id="sr" min="0.5" max="15" step="0.5" value="3.5"></label>
-  <button id="bEx" class="on" disabled>アウトライン抽出</button>
-  <button id="bPt">アンカー点表示切替</button>
+  <input type="file" id="f" accept="image/*">
+  <button id="bRun" class="exec" disabled>画像トレース(作成)＆拡張</button>
+  <label>しきい値: <span id="tv">140</span> <input type="range" id="tr" min="20" max="240" value="140" disabled></label>
+  <label>単純化: <span id="sv">3.0</span> <input type="range" id="sr" min="0.5" max="12" step="0.5" value="3.0" disabled></label>
+  <button id="bOrig" disabled>元画像表示</button>
   <button id="bSv" class="ok" disabled>SVG保存</button>
-  <span class="badge" id="st">稼働中 v7.0.0</span>
+  <span class="badge">稼働中 v9.0.0</span>
 </div>
-<div id="inf" style="font-size:13px;margin-bottom:8px;">画像(PNG/JPG)またはSVGを選択してください</div>
+<div id="inf" style="font-size:13px;margin-bottom:8px;">画像(PNG/JPG)を選択してください</div>
 <div class="box"><canvas id="cv" width="600" height="600"></canvas></div>
 <script>
-const f = document.getElementById('f'), sr = document.getElementById('sr'), sv = document.getElementById('sv');
-const bEx = document.getElementById('bEx'), bPt = document.getElementById('bPt'), bSv = document.getElementById('bSv');
-const inf = document.getElementById('inf'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-let img = null, raw = [], simp = [], showPts = true;
+const f = document.getElementById('f'), bRun = document.getElementById('bRun'), bOrig = document.getElementById('bOrig');
+const tr = document.getElementById('tr'), tv = document.getElementById('tv'), sr = document.getElementById('sr'), sv = document.getElementById('sv');
+const bSv = document.getElementById('bSv'), inf = document.getElementById('inf'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let img = null, rawLoops = [], expanded = [], traced = false;
 
-sr.oninput = () => { sv.textContent = sr.value; if (raw.length) runSimplify(); };
-bPt.onclick = () => { showPts = !showPts; draw(); };
-bEx.onclick = () => { if (img) trace(); };
+tr.oninput = () => { tv.textContent = tr.value; if (img && traced) traceAndExpand(); };
+sr.oninput = () => { sv.textContent = sr.value; if (img && traced) buildCurves(); };
+bRun.onclick = () => { if (img) { traced = true; tr.disabled = false; sr.disabled = false; traceAndExpand(); } };
+bOrig.onclick = () => { if (img) { traced = false; showOriginal(); inf.textContent = '元画像を表示中。「画像トレース(作成)＆拡張」で一括ベクター化します。'; } };
+
+function showOriginal() {
+  const sc = Math.min(1, 650 / Math.max(img.width, img.height));
+  cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0, cv.width, cv.height);
+}
 
 f.onchange = e => {
   const file = e.target.files[0]; if (!file) return;
   const r = new FileReader();
-  if (file.name.toLowerCase().endsWith('.svg')) {
-    r.onload = ev => {
-      const doc = new DOMParser().parseFromString(ev.target.result, 'image/svg+xml').documentElement;
-      const vb = (doc.getAttribute('viewBox') || '0 0 600 600').split(/[\s,]+/).map(Number);
-      cv.width = vb[2] || 600; cv.height = vb[3] || 600; raw = [];
-      Array.from(doc.getElementsByTagName('path')).forEach(p => {
-        const m = (p.getAttribute('d') || '').match(/-?\d+(\.\d+)?/g);
-        if (m && m.length >= 6) {
-          const pts = [];
-          for (let i = 0; i < m.length - 1; i += 2) pts.push({ x: +m[i], y: +m[i + 1] });
-          raw.push(pts);
-        }
-      });
-      runSimplify();
+  r.onload = ev => {
+    img = new Image();
+    img.onload = () => {
+      traced = false; showOriginal();
+      bRun.disabled = false; bOrig.disabled = false; tr.disabled = true; sr.disabled = true; bSv.disabled = true;
+      inf.textContent = '画像読込完了。「画像トレース(作成)＆拡張」ボタンを押すと一括でベクター化します。';
     };
-    r.readAsText(file);
-  } else {
-    r.onload = ev => {
-      img = new Image();
-      img.onload = () => {
-        const sc = Math.min(1, 650 / Math.max(img.width, img.height));
-        cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
-        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0, cv.width, cv.height);
-        bEx.disabled = false; inf.textContent = '画像読込完了。「アウトライン抽出」を押してください。';
-      };
-      img.src = ev.target.result;
-    };
-    r.readAsDataURL(file);
-  }
+    img.src = ev.target.result;
+  };
+  r.readAsDataURL(file);
 };
 
-function trace() {
+function traceAndExpand() {
   const w = cv.width, h = cv.height, off = document.createElement('canvas');
   off.width = w; off.height = h; const o = off.getContext('2d');
   o.fillStyle = '#fff'; o.fillRect(0, 0, w, h); o.drawImage(img, 0, 0, w, h);
-  const d = o.getImageData(0, 0, w, h).data, bin = new Uint8Array(w * h);
+  const d = o.getImageData(0, 0, w, h).data, bin = new Uint8Array(w * h), th = +tr.value;
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    const i = (y * w + x) * 4; if ((d[i] + d[i + 1] + d[i + 2]) / 3 < 140) bin[y * w + x] = 1;
+    const i = (y * w + x) * 4;
+    if ((d[i] + d[i + 1] + d[i + 2]) / 3 < th) bin[y * w + x] = 1;
   }
+
   const adj = new Map(), add = (a, b, c, e) => {
     const k1 = a + ',' + b, k2 = c + ',' + e;
     if (!adj.has(k1)) adj.set(k1, []); if (!adj.has(k2)) adj.set(k2, []);
@@ -91,7 +83,7 @@ function trace() {
     else if (s === 5) { add(...l, ...t); add(...b, ...r); } else if (s === 6 || s === 9) add(...t, ...b);
     else if (s === 7 || s === 8) add(...l, ...t); else if (s === 10) { add(...t, ...r); add(...l, ...b); }
   }
-  const used = new Set(); raw = [];
+  const used = new Set(); rawLoops = [];
   adj.forEach((list, k0) => list.forEach(nx => {
     const ek = k0 < nx.k ? k0 + '|' + nx.k : nx.k + '|' + k0;
     if (used.has(ek)) return; used.add(ek);
@@ -103,9 +95,9 @@ function trace() {
       used.add(c.k < nb.k ? c.k + '|' + nb.k : nb.k + '|' + c.k);
       loop.push({ x: nb.x, y: nb.y }); c = nb;
     }
-    if (loop.length >= 18) raw.push(loop);
+    if (loop.length >= 16) rawLoops.push(loop);
   }));
-  runSimplify();
+  buildCurves();
 }
 
 function rdp(pts, eps) {
@@ -118,9 +110,18 @@ function rdp(pts, eps) {
   return maxD > eps ? rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps)) : [a, b];
 }
 
-function runSimplify() {
+function getBezier(pts) {
+  const n = pts.length, segs = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    segs.push({ c1x: p1.x + (p2.x - p0.x) / 6, c1y: p1.y + (p2.y - p0.y) / 6, c2x: p2.x - (p3.x - p1.x) / 6, c2y: p2.y - (p3.y - p1.y) / 6, x: p2.x, y: p2.y });
+  }
+  return segs;
+}
+
+function buildCurves() {
   const eps = +sr.value;
-  simp = raw.map(loop => {
+  expanded = rawLoops.map(loop => {
     let pts = loop;
     for (let s = 0; s < 3; s++) pts = pts.map((p, i) => {
       const p0 = pts[(i - 1 + pts.length) % pts.length], p2 = pts[(i + 1) % pts.length];
@@ -128,49 +129,37 @@ function runSimplify() {
     });
     return rdp(pts, eps);
   }).filter(p => p.length >= 3);
-  bSv.disabled = !simp.length;
-  const total = simp.reduce((sum, p) => sum + p.length, 0);
-  inf.textContent = `単純化完了: パス数 ${simp.length} / アンカーポイント総数 ${total} 個（スライダーで即調整可）`;
-  draw();
-}
 
-function getBezier(pts) {
-  const n = pts.length, segs = [];
-  for (let i = 0; i < n; i++) {
-    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-    segs.push({
-      c1x: p1.x + (p2.x - p0.x) / 6, c1y: p1.y + (p2.y - p0.y) / 6,
-      c2x: p2.x - (p3.x - p1.x) / 6, c2y: p2.y - (p3.y - p1.y) / 6,
-      x: p2.x, y: p2.y
-    });
-  }
-  return segs;
-}
-
-function draw() {
   ctx.clearRect(0, 0, cv.width, cv.height);
-  simp.forEach(pts => {
+  ctx.beginPath();
+  expanded.forEach(pts => {
     const segs = getBezier(pts);
-    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.moveTo(pts[0].x, pts[0].y);
     segs.forEach(s => ctx.bezierCurveTo(s.c1x, s.c1y, s.c2x, s.c2y, s.x, s.y));
-    ctx.closePath(); ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.6; ctx.stroke();
-    if (showPts) pts.forEach(p => { ctx.fillStyle = '#ef4444'; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); });
+    ctx.closePath();
   });
+  ctx.fillStyle = '#0f172a';
+  ctx.fill('evenodd');
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  bSv.disabled = !expanded.length;
+  const total = expanded.reduce((s, p) => s + p.length, 0);
+  inf.textContent = `トレース(作成)＆拡張完了: 複合パス ${expanded.length} / アンカー点 ${total} 個`;
 }
 
 bSv.onclick = () => {
   const lt = String.fromCharCode(60), gt = String.fromCharCode(62), sl = String.fromCharCode(47);
   const ns = 'http' + String.fromCharCode(58, 47, 47) + 'www.w3.org' + sl + '2000' + sl + 'svg';
-  let out = `${lt}svg xmlns="${ns}" viewBox="0 0 ${cv.width} ${cv.height}"${gt}\n`;
-  simp.forEach(pts => {
+  const d = expanded.map(pts => {
     const segs = getBezier(pts);
-    const d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} ` + segs.map(s => `C ${s.c1x.toFixed(2)} ${s.c1y.toFixed(2)}, ${s.c2x.toFixed(2)} ${s.c2y.toFixed(2)}, ${s.x.toFixed(2)} ${s.y.toFixed(2)}`).join(' ') + ' Z';
-    out += `  ${lt}path d="${d}" fill="none" stroke="#000" stroke-width="1"${sl}${gt}\n`;
-  });
-  out += `${lt}${sl}svg${gt}`;
+    return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} ` + segs.map(s => `C ${s.c1x.toFixed(2)} ${s.c1y.toFixed(2)}, ${s.c2x.toFixed(2)} ${s.c2y.toFixed(2)}, ${s.x.toFixed(2)} ${s.y.toFixed(2)}`).join(' ') + ' Z';
+  }).join(' ');
+  const out = `${lt}svg xmlns="${ns}" viewBox="0 0 ${cv.width} ${cv.height}"${gt}\n  ${lt}path d="${d}" fill="#000" fill-rule="evenodd" stroke="none"${sl}${gt}\n${lt}${sl}svg${gt}`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([out], { type: 'image/svg+xml' }));
-  a.download = 'simplified_bezier.svg'; a.click();
+  a.download = 'traced_expanded.svg'; a.click();
 };
 </script>
 </body>
