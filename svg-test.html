@@ -3,187 +3,336 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SVGビューア＆簡易ツール</title>
+<title>SVGベクター化＆パス編集テスト (Step 1)</title>
+<script src="https://jsdelivr.net"></script>
 <style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+    --danger: #ef4444;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; }
   body {
-    font-family: sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     margin: 0;
     padding: 16px;
-    background: #f4f4f9;
-    color: #333;
+    background: var(--bg);
+    color: var(--text);
   }
-  .controls {
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    display: grid;
+    gap: 16px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  h1 { font-size: 1.2rem; margin: 0 0 12px 0; }
+  .toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 12px;
     align-items: center;
-    background: #fff;
-    padding: 12px;
-    border-radius: 8px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    margin-bottom: 16px;
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
   }
   button, input[type="file"] {
-    padding: 8px 12px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #0b1220;
+    color: var(--text);
     font-size: 14px;
     cursor: pointer;
   }
-  .info {
-    font-size: 13px;
-    color: #555;
-    margin-left: auto;
-  }
-  #canvas-container {
+  button.primary { background: var(--accent); border: none; font-weight: bold; }
+  button.danger { background: var(--danger); border: none; font-weight: bold; }
+  button.ok { background: var(--ok); border: none; color: #000; font-weight: bold; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #canvas-area {
     width: 100%;
-    height: 70vh;
-    background-color: #fff;
+    height: 65vh;
+    background-color: #ffffff;
     background-image: 
-      linear-gradient(45deg, #eee 25%, transparent 25%), 
-      linear-gradient(-45deg, #eee 25%, transparent 25%), 
-      linear-gradient(45deg, transparent 75%, #eee 75%), 
-      linear-gradient(-45deg, transparent 75%, #eee 75%);
+      linear-gradient(45deg, #f1f5f9 25%, transparent 25%), 
+      linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), 
+      linear-gradient(45deg, transparent 75%, #f1f5f9 75%), 
+      linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
     background-size: 20px 20px;
     background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
-    border: 2px dashed #ccc;
     border-radius: 8px;
-    overflow: auto;
+    overflow: hidden;
+    position: relative;
     display: flex;
     justify-content: center;
     align-items: center;
-    position: relative;
+    touch-action: none;
   }
-  #canvas-container.dragover {
-    border-color: #007bff;
-    background-color: #eef6ff;
+  svg {
+    max-width: 95%;
+    max-height: 95%;
+    width: auto;
+    height: auto;
+    overflow: visible;
   }
-  #svg-wrapper {
-    transform-origin: center center;
-    transition: transform 0.1s ease;
+  svg path {
+    fill: none;
+    stroke: #1e293b;
+    stroke-width: 1.5;
+    cursor: pointer;
+    transition: stroke 0.1s;
+  }
+  svg path:hover {
+    stroke: #f59e0b;
+    stroke-width: 2.5;
+  }
+  svg path.selected {
+    stroke: #ef4444 !important;
+    stroke-width: 3 !important;
+  }
+  .node-handle {
+    fill: #3b82f6;
+    stroke: #ffffff;
+    stroke-width: 1.5;
+    cursor: grab;
+  }
+  .node-handle:hover {
+    fill: #ef4444;
+    r: 6;
+  }
+  .status-bar {
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 </style>
 </head>
 <body>
 
-<div class="controls">
-  <input type="file" id="file-input" accept=".svg,image/svg+xml">
-  <button id="zoom-in">拡大 (+)</button>
-  <button id="zoom-out">縮小 (-)</button>
-  <button id="zoom-reset">リセット</button>
-  <button id="toggle-wireframe">線画モード切替</button>
-  <button id="download-btn" disabled>SVG保存</button>
-  <div class="info" id="info-text">SVGファイルを選択またはドラッグ＆ドロップしてください</div>
-</div>
+<div class="container">
+  <div class="card">
+    <h1>Step 1: 画像ベクター化（ガタツキ除去）＆ パス手直しテスト</h1>
+    <div class="toolbar">
+      <div class="control-group">
+        <label>1. 画像(PNG/JPG)またはSVGを読込</label>
+        <input type="file" id="file-input" accept="image/png, image/jpeg, image/webp, .svg">
+      </div>
+      
+      <div class="control-group">
+        <label>平滑化（ガタツキ除去）: <span id="smooth-val">4.0</span></label>
+        <input type="range" id="smooth-slider" min="0.5" max="15.0" step="0.5" value="4.0">
+      </div>
 
-<div id="canvas-container">
-  <div id="svg-wrapper"></div>
+      <div class="control-group">
+        <label>微小ノイズ除去（点・ゴミ消し）: <span id="speckle-val">20</span></label>
+        <input type="range" id="speckle-slider" min="0" max="200" step="5" value="20">
+      </div>
+
+      <div class="control-group">
+        <label>操作モード</label>
+        <div style="display:flex; gap:6px;">
+          <button id="mode-select" class="primary">パス選択 / 削除</button>
+          <button id="mode-node">頂点（角）の移動・削除</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>編集アクション</label>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-delete-selected" class="danger" disabled>選択パス削除</button>
+          <button id="btn-retrace" disabled>設定で再変換</button>
+          <button id="btn-download" class="ok" disabled>SVG保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="status-bar" style="margin-bottom:8px;">
+      <span id="status-msg">画像（PNG/JPG）または既存のSVGを選択してください。</span>
+      <span id="path-count">パス数: 0</span>
+    </div>
+    <div id="canvas-area"></div>
+  </div>
 </div>
 
 <script>
   const fileInput = document.getElementById('file-input');
-  const container = document.getElementById('canvas-container');
-  const wrapper = document.getElementById('svg-wrapper');
-  const infoText = document.getElementById('info-text');
-  const downloadBtn = document.getElementById('download-btn');
+  const smoothSlider = document.getElementById('smooth-slider');
+  const speckleSlider = document.getElementById('speckle-slider');
+  const smoothVal = document.getElementById('smooth-val');
+  const speckleVal = document.getElementById('speckle-val');
+  const canvasArea = document.getElementById('canvas-area');
+  const statusMsg = document.getElementById('status-msg');
+  const pathCountEl = document.getElementById('path-count');
 
-  let currentScale = 1;
-  let isWireframe = false;
-  let currentFileName = 'edited.svg';
+  const modeSelectBtn = document.getElementById('mode-select');
+  const modeNodeBtn = document.getElementById('mode-node');
+  const btnDeleteSelected = document.getElementById('btn-delete-selected');
+  const btnRetrace = document.getElementById('btn-retrace');
+  const btnDownload = document.getElementById('btn-download');
 
-  // ファイル読み込み処理
-  function loadSVG(file) {
-    if (!file || !file.type.includes('svg') && !file.name.endsWith('.svg')) {
-      alert('SVGファイルを選択してください。');
-      return;
+  let currentImageSrc = null;
+  let editMode = 'select';
+  let selectedPath = null;
+  let draggingNode = null;
+
+  smoothSlider.addEventListener('input', () => smoothVal.textContent = smoothSlider.value);
+  speckleSlider.addEventListener('input', () => speckleVal.textContent = speckleSlider.value);
+
+  modeSelectBtn.addEventListener('click', () => setMode('select'));
+  modeNodeBtn.addEventListener('click', () => setMode('node'));
+
+  function setMode(mode) {
+    editMode = mode;
+    modeSelectBtn.className = mode === 'select' ? 'primary' : '';
+    modeNodeBtn.className = mode === 'node' ? 'primary' : '';
+    clearNodeHandles();
+    if (mode === 'node' && selectedPath) {
+      renderNodeHandles(selectedPath);
+      statusMsg.textContent = '青い点をドラッグして形を修正できます。点をダブルクリックすると削除できます。';
+    } else {
+      statusMsg.textContent = '不要な線をクリックして赤く選択し、「選択パス削除」で消去できます。';
     }
-    currentFileName = file.name;
-    const reader = new FileReader();
-    reader.onload = function(e) {
-      wrapper.innerHTML = e.target.result;
-      const svgEl = wrapper.querySelector('svg');
-      if (svgEl) {
-        currentScale = 1;
-        isWireframe = false;
-        updateTransform();
-        downloadBtn.disabled = false;
-
-        // サイズ情報の取得
-        const width = svgEl.getAttribute('width') || '未指定';
-        const height = svgEl.getAttribute('height') || '未指定';
-        const viewBox = svgEl.getAttribute('viewBox') || '未指定';
-        infoText.textContent = `ファイル: ${file.name} | 幅: ${width} / 高さ: ${height} | viewBox: ${viewBox}`;
-      }
-    };
-    reader.readAsText(file);
   }
 
-  // ファイル選択イベント
   fileInput.addEventListener('change', (e) => {
-    if (e.target.files.length > 0) loadSVG(e.target.files[0]);
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (file.name.endsWith('.svg') || file.type.includes('svg')) {
+      currentImageSrc = null;
+      btnRetrace.disabled = true;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        canvasArea.innerHTML = ev.target.result;
+        setupSVGInteractions();
+      };
+      reader.readAsText(file);
+    } else {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        currentImageSrc = ev.target.result;
+        btnRetrace.disabled = false;
+        processImageToSVG(currentImageSrc);
+      };
+      reader.readAsDataURL(file);
+    }
   });
 
-  // ドラッグ＆ドロップ対応
-  container.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    container.classList.add('dragover');
-  });
-  container.addEventListener('dragleave', () => container.classList.remove('dragover'));
-  container.addEventListener('drop', (e) => {
-    e.preventDefault();
-    container.classList.remove('dragover');
-    if (e.dataTransfer.files.length > 0) loadSVG(e.dataTransfer.files[0]);
+  btnRetrace.addEventListener('click', () => {
+    if (currentImageSrc) processImageToSVG(currentImageSrc);
   });
 
-  // ズーム操作
-  function updateTransform() {
-    wrapper.style.transform = `scale(${currentScale})`;
+  function processImageToSVG(dataUrl) {
+    statusMsg.textContent = '画像を2値化してアウトラインを抽出中...';
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const avg = (data[i] + data[i+1] + data[i+2]) / 3;
+        const val = avg < 128 ? 0 : 255;
+        data[i] = data[i+1] = data[i+2] = val;
+        data[i+3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const smooth = parseFloat(smoothSlider.value);
+      const speckle = parseInt(speckleSlider.value, 10);
+
+      const options = {
+        ltres: smooth,
+        qtres: smooth,
+        pathomit: speckle,
+        colorsampling: 0,
+        numberofcolors: 2,
+        pal: [{r:0,g:0,b:0,a:255}, {r:255,g:255,b:255,a:255}],
+        strokewidth: 1,
+        viewbox: true,
+        desc: false
+      };
+
+      const svgString = ImageTracer.imagedataToSVG(imgData, options);
+      canvasArea.innerHTML = svgString;
+      
+      const svgEl = canvasArea.querySelector('svg');
+      if (svgEl) {
+        const paths = Array.from(svgEl.querySelectorAll('path'));
+        paths.forEach(p => {
+          const fill = p.getAttribute('fill');
+          if (fill === 'rgb(255,255,255)' || fill === '#ffffff') {
+            p.remove();
+          }
+        });
+      }
+      setupSVGInteractions();
+      statusMsg.textContent = '変換完了！不要な線をクリックして削除、または「頂点の移動・削除」で手直しできます。';
+    };
+    img.src = dataUrl;
   }
-  document.getElementById('zoom-in').addEventListener('click', () => {
-    currentScale *= 1.25;
-    updateTransform();
-  });
-  document.getElementById('zoom-out').addEventListener('click', () => {
-    currentScale /= 1.25;
-    updateTransform();
-  });
-  document.getElementById('zoom-reset').addEventListener('click', () => {
-    currentScale = 1;
-    updateTransform();
-  });
 
-  // 線画（パス確認）モード切替
-  document.getElementById('toggle-wireframe').addEventListener('click', () => {
-    const svgEl = wrapper.querySelector('svg');
+  function setupSVGInteractions() {
+    const svgEl = canvasArea.querySelector('svg');
     if (!svgEl) return;
-    isWireframe = !isWireframe;
-    const elements = svgEl.querySelectorAll('path, rect, circle, ellipse, polygon, polyline');
-    elements.forEach(el => {
-      if (isWireframe) {
-        el.dataset.origFill = el.getAttribute('fill') || '';
-        el.dataset.origStroke = el.getAttribute('stroke') || '';
-        el.setAttribute('fill', 'none');
-        el.setAttribute('stroke', '#ff0000');
-        el.setAttribute('stroke-width', '1');
-      } else {
-        if (el.dataset.origFill) el.setAttribute('fill', el.dataset.origFill);
-        else el.removeAttribute('fill');
-        if (el.dataset.origStroke) el.setAttribute('stroke', el.dataset.origStroke);
-        else el.removeAttribute('stroke');
+
+    selectedPath = null;
+    btnDeleteSelected.disabled = true;
+    btnDownload.disabled = false;
+    clearNodeHandles();
+
+    const paths = svgEl.querySelectorAll('path');
+    updatePathCount();
+
+    paths.forEach(path => {
+      path.removeAttribute('fill');
+      path.setAttribute('stroke', '#1e293b');
+      
+      path.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectPath(path);
+      });
+    });
+
+    svgEl.addEventListener('click', () => {
+      if (selectedPath) {
+        selectedPath.classList.remove('selected');
+        selectedPath = null;
+        btnDeleteSelected.disabled = true;
+        clearNodeHandles();
       }
     });
-  });
+  }
 
-  // ダウンロード
-  downloadBtn.addEventListener('click', () => {
-    const svgContent = wrapper.innerHTML;
-    if (!svgContent) return;
-    const blob = new Blob([svgContent], { type: 'image/svg+xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = currentFileName;
-    a.click();
-    URL.revokeObjectURL(url);
-  });
-</script>
-</body>
-</html>
+  function selectPath(path) {
+    if (selectedPath) selectedPath.classList.remove('selected');
+    selectedPath = path;
+    selectedPath.classList.add('selected');
+    btnDeleteSelected.disabled = false;
+
+    clearNodeHandles();
