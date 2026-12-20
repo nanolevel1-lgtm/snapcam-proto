@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapPipe Phase 1 MVP v0.1</title>
+<title>SnapPipe Phase 1 MVP v0.2</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--border:#334155}
 *{box-sizing:border-box}
@@ -34,7 +34,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <body>
 <div class="wrap">
   <div class="card">
-    <h1>SnapPipe <small>Phase 1 MVP v0.1 ／ 丸パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
+    <h1>SnapPipe <small>Phase 1 MVP v0.2 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
     <div class="muted">内部計算はすべて mm（展開図：X=軸方向 / Y=円周方向の弧長）。Gコードの A 軸は <b>deg</b>（A = 弧長 ÷ (π×OD) × 360）で出力します。実機未検証です。必ず空運転（トーチOFF）で確認してから使ってください。</div>
   </div>
 
@@ -47,6 +47,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
     <h2>2. 加工内容</h2>
     <div class="muted">上から順に並べますが、実際の切断順は「穴・内部カット → 端面／外形」を優先します（加工条件の「切断順」で変更可）。</div>
     <div class="row">
+      <button class="sec" id="undoBtn" disabled>↩ Undo</button>
       <button class="ok" id="addMiter">＋ マイターカット</button>
       <button class="ok" id="addSaddle">＋ 交差カット（サドル／フィッシュマウス）</button>
       <button class="ok" id="addHole">＋ 穴あけ（丸・長穴・角穴）</button>
@@ -107,7 +108,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <script>
 (function () {
 "use strict";
-const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.1 (Phase 1 MVP)";
+const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.2 (Phase 1 MVP + Undo / square pipe / mixed-section mock)";
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
@@ -118,7 +119,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function defaultState() {
   return {
     app: "SnapPipe", schema: 1,
-    geometry: { type: "round", od: 60.5, wall: 3.2, stockLength: 300, features: [] },
+    geometry: { type: "round", od: 60.5, w: 50, h: 50, rc: 6, wall: 3.2, stockLength: 300, features: [] },
     process: {
       kerf_mm: 1.5, feed_mm_min: 1800, pierce_s: 0.5,
       leadIn: { type: "arc", len_mm: 5 }, leadOut: { enabled: true, len_mm: 5 },
@@ -134,7 +135,7 @@ function defaultState() {
 }
 const FEATURE_DEFAULTS = {
   miter: () => ({ type: "miter", enabled: true, x0: 100, angle: 45, base: "face", ref: "center", dir: 0, keep: "+x" }),
-  saddle: () => ({ type: "saddle", enabled: true, target: "branch", partnerOD: 114.3, angle: 90, offset: 0, x0: 30, aDeg: 0, clearance: 0 }),
+  saddle: () => ({ type: "saddle", enabled: true, target: "branch", partnerType: "round", partnerOD: 114.3, partnerW: 80, partnerH: 80, partnerRc: 6, angle: 90, offset: 0, x0: 30, aDeg: 0, mainRot: 0, clearance: 0 }),
   hole: () => ({ type: "hole", enabled: true, shape: "round", x: 150, aDeg: 0, d: 12, l: 30, w: 10, h: 20, cr: 2, rot: 0, proj: "radial", scrap: "inside", nx: 1, px: 30, na: 1, pa: 0 })
 };
 let state = defaultState();
@@ -223,22 +224,63 @@ function tabsSplit(loop, count, width, period) {  // loop: 始点＝終点の閉
   return { kept: kept.filter((k) => k.length > 1), gaps, n };
 }
 
+/* ====================== 断面（丸／角）：展開座標 s は断面周上の弧長 ====================== */
+const wrapPi = (a) => ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+const Section = {
+  round(od) {
+    const R = od / 2;
+    return { kind: "round", dims: { od }, P: Math.PI * od, rMax: R, halfMin: R,
+      point: (s) => [R * Math.sin(s / R), R * Math.cos(s / R)],              // [y, z]（z=上、s=0 は上面中央、+yへ進む）
+      phi: (s) => s / R, r: () => R, sOfPhi: (p) => R * p, sdf: (y, z) => Math.hypot(y, z) - R };
+  },
+  square(w, h, rc0) {
+    const a = w / 2, b = h / 2, rc = Math.max(0, Math.min(rc0 || 0, a - 1e-6, b - 1e-6)), fa = a - rc, fb = b - rc, q = (rc * Math.PI) / 2;
+    const Ls = [fa, q, 2 * fb, q, 2 * fa, q, 2 * fb, q, fa], P = Ls.reduce((t, v) => t + v, 0);
+    const point = (s) => {
+      let sl = ((s % P) + P) % P, i = 0;
+      while (i < 8 && sl > Ls[i]) { sl -= Ls[i]; i++; }
+      const al = rc > 0 ? sl / rc : 0;
+      switch (i) {
+        case 0: return [sl, b];
+        case 1: return [fa + rc * Math.sin(al), fb + rc * Math.cos(al)];
+        case 2: return [a, fb - sl];
+        case 3: return [fa + rc * Math.cos(al), -fb - rc * Math.sin(al)];
+        case 4: return [fa - sl, -b];
+        case 5: return [-fa - rc * Math.sin(al), -fb - rc * Math.cos(al)];
+        case 6: return [-a, -fb + sl];
+        case 7: return [-fa - rc * Math.cos(al), fb + rc * Math.sin(al)];
+        default: return [-fa + sl, b];
+      }
+    };
+    const phi01 = (s) => { const [y, z] = point(s); let p = Math.atan2(y, z); if (p < 0) p += TAU; return p; };
+    const phi = (s) => phi01(s) + TAU * Math.floor(s / P + 1e-12);
+    const sOfPhi = (p) => { const k = Math.floor(p / TAU), pr = p - TAU * k; let lo = 0, hi = P; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (phi01(m) < pr) lo = m; else hi = m; } return (lo + hi) / 2 + P * k; };
+    const sdf = (y, z) => { const px = Math.abs(y) - fa, pz = Math.abs(z) - fb; return Math.hypot(Math.max(px, 0), Math.max(pz, 0)) + Math.min(Math.max(px, pz), 0) - rc; };
+    return { kind: "square", dims: { w, h, rc }, P, rMax: Math.hypot(fa, fb) + rc, halfMin: Math.min(a, b), point, phi, r: (s) => Math.hypot(...point(s)), sOfPhi, sdf };
+  },
+  of: (g) => (g.type === "square" ? Section.square(g.w, g.h, g.rc) : Section.round(g.od)),
+  partner: (f) => (f.partnerType === "square" ? Section.square(f.partnerW, f.partnerH, f.partnerRc) : Section.round(f.partnerOD)),
+  outline: (sec, n) => { const o = []; for (let k = 0; k < n; k++) o.push(sec.point((sec.P * k) / n)); return o; }
+};
+
 /* ====================== geometry ====================== */
 const Geometry = {
-  circ: (od) => Math.PI * od,
-  sToDeg: (s, od) => (s / (Math.PI * od)) * 360,                  // A(deg) = 弧長 / (π·OD) × 360
-  degToS: (a, od) => (a / 360) * Math.PI * od,
-  miter(f, st) {
-    const od = st.geometry.od, R = od / 2, C = Math.PI * od;
-    let thDeg = f.base === "axis" ? 90 - f.angle : f.angle;
+  sToDeg: (s, sec) => sec.phi(s) / D2R,                   // 丸: A = s / (π·OD) × 360 と一致
+  degToS: (a, sec) => sec.sOfPhi(a * D2R),
+  miter(f, st, sec) {
+    const thDeg = f.base === "axis" ? 90 - f.angle : f.angle;
     if (!(thDeg >= 0 && thDeg < 85)) { issue("error", `マイター: 端面基準の角度は 0〜85° にしてください（現在 ${fmt(thDeg, 1)}°）`); return []; }
     if (thDeg > 70) issue("warn", `マイター: 端面基準 ${fmt(thDeg, 1)}° はとがりが非常に長くなります`);
-    const amp = R * Math.tan(thDeg * D2R), xc = f.ref === "min" ? f.x0 + amp : f.ref === "max" ? f.x0 - amp : f.x0, phi0 = f.dir * D2R;
-    const N = Math.max(180, Math.ceil(Math.hypot(C, 4 * amp) / st.process.maxSeg_mm)), sStart = (f.keep === "+x" ? phi0 + Math.PI : phi0) * R, pts = [];
-    for (let k = 0; k < N; k++) { const s = sStart + (C * k) / N; pts.push([xc + amp * Math.cos(s / R - phi0), s]); }
-    return [{ kind: "cutoff", label: `マイター ${f.angle}°`, pts, periodic: true, keep: f.keep, meta: { amp, xc } }];
+    const tanT = Math.tan(thDeg * D2R), phi0 = f.dir * D2R, sn = Math.sin(phi0), cs = Math.cos(phi0), P = sec.P;
+    const off = (s) => { const [y, z] = sec.point(s); return tanT * (y * sn + z * cs); };       // 切断平面: x = xc + tanθ·(軸に直角な傾き方向の座標)
+    const N = Math.max(180, Math.ceil(Math.hypot(P, 4 * tanT * sec.rMax) / st.process.maxSeg_mm));
+    let mn = Infinity, mx = -Infinity, sMin = 0, sMax = 0;
+    for (let k = 0; k < N; k++) { const s = (P * k) / N, v = off(s); if (v < mn) { mn = v; sMin = s; } if (v > mx) { mx = v; sMax = s; } }
+    const xc = f.ref === "min" ? f.x0 - mn : f.ref === "max" ? f.x0 - mx : f.x0, sBase = f.keep === "+x" ? sMin : sMax, pts = [];
+    for (let k = 0; k < N; k++) { const s = sBase + (P * k) / N; pts.push([xc + off(s), s]); }
+    return [{ kind: "cutoff", label: `マイター ${f.angle}°`, pts, periodic: true, keep: f.keep, meta: { amp: (mx - mn) / 2, xc } }];
   },
-  saddleCurve(rb, Rm, gamDeg, e, n, psi0) {       // 枝管(半径rb)が主管(半径Rm)に角度γ・芯ズレeで交わる曲線
+  saddleCurve(rb, Rm, gamDeg, e, n, psi0) {       // 丸×丸の閉じた式（検証用）
     const g = gamDeg * D2R, sg = Math.sin(g), cg = Math.cos(g), out = [];
     for (let k = 0; k < n; k++) {
       const psi = (psi0 || 0) + (TAU * k) / n, y = e + rb * Math.sin(psi);
@@ -248,25 +290,51 @@ const Geometry = {
     }
     return out;
   },
-  saddle(f, st) {
-    const od = st.geometry.od, C = Math.PI * od, branch = f.target === "branch";
-    const rb = (branch ? od : f.partnerOD) / 2, Rm = (branch ? f.partnerOD : od) / 2, e = f.offset;
-    if (!(rb > 0 && Rm > 0)) { issue("error", "交差: 外径を入力してください"); return []; }
-    if (Math.abs(e) + rb > Rm + 1e-9) { issue("error", `交差: 枝管が主管に収まりません（|芯ズレ|+枝管半径 = ${fmt(Math.abs(e) + rb, 2)} > 主管半径 ${fmt(Rm, 2)}）。枝管≦主管の「サドル」のみ対応です`); return []; }
-    if (!(f.angle >= 15 && f.angle <= 90)) { issue("warn", `交差: 交差角度は 15〜90° を想定しています（現在 ${f.angle}°）`); if (!(f.angle > 5 && f.angle <= 90)) return []; }
-    const N = Math.max(240, Math.ceil((TAU * Math.max(rb, 10)) / st.process.maxSeg_mm) * 2);
-    const coarse = Geometry.saddleCurve(rb, Rm, f.angle, e, 120, 0);
+  // 一般解（丸/角どうし）：枝管断面の各点から軸方向(+u)へ、主管のSDFが外→内に変わる位置を探す
+  saddleSolve(mainSec, brSec, gamDeg, e, phiA, N, tStart) {
+    const g = gamDeg * D2R, sg = Math.sin(g), cg = Math.cos(g), ca = Math.cos(phiA), sa = Math.sin(phiA), out = [];
+    const toMain = (Yb, Zb) => [Yb * ca + Zb * sa, -Yb * sa + Zb * ca], hU = Math.max(mainSec.halfMin / 14, 0.2) / sg;
+    for (let k = 0; k < N; k++) {
+      const t = (tStart || 0) + (brSec.P * k) / N, [c2, c1] = brSec.point(t), Yb = e + c2, Zb = (u) => u * sg + c1 * cg;
+      const f = (u) => { const [ym, zm] = toMain(Yb, Zb(u)); return mainSec.sdf(ym, zm); };
+      let u = (mainSec.rMax + Math.abs(Yb) + 5 - c1 * cg) / sg, found = false;
+      if (f(u) <= 0) return null;
+      for (let i = 0; i < 800; i++) {
+        const u2 = u - hU;
+        if (f(u2) < 0) { let lo = u2, hi = u; for (let j = 0; j < 50; j++) { const m = (lo + hi) / 2; if (f(m) < 0) lo = m; else hi = m; } u = (lo + hi) / 2; found = true; break; }
+        u = u2;
+      }
+      if (!found) return null;
+      const [ym, zm] = toMain(Yb, Zb(u));
+      out.push({ t, u, X: u * cg - c1 * sg, Yb, Zb: Zb(u), Ym: ym, Zm: zm });
+    }
+    return out;
+  },
+  saddle(f, st, sec) {
+    const branch = f.target === "branch", partner = Section.partner(f), mainSec = branch ? partner : sec, brSec = branch ? sec : partner;
+    if (!(mainSec.P > 0 && brSec.P > 0) || !isFinite(mainSec.P + brSec.P)) { issue("error", "交差: 断面寸法を入力してください"); return []; }
+    if (!(f.angle > 5 && f.angle <= 90)) { issue("error", `交差: 交差角度は 5〜90° にしてください（現在 ${f.angle}°）`); return []; }
+    if (f.angle < 15) issue("warn", "交差: 交差角度が15°未満です（先端が非常に長くなります）");
+    if (brSec.rMax + Math.abs(f.offset) > mainSec.halfMin + 1e-9) issue("warn", "交差: 枝管が主管より大きい／はみ出す可能性があります（モック計算。境界ケースは未検証）");
+    if (mainSec.kind !== brSec.kind || mainSec.kind === "square") issue("info", "異種断面／角パイプの交差は簡易（モック）計算です");
+    const phiA = (branch ? f.mainRot || 0 : f.aDeg) * D2R, N = Math.max(240, Math.ceil(brSec.P / st.process.maxSeg_mm) * 2);
+    const coarse = Geometry.saddleSolve(mainSec, brSec, f.angle, f.offset, phiA, 120, 0);
+    if (!coarse) { issue("error", "交差: 枝管と主管が交わりません（芯ズレ・寸法・角度を確認）"); return []; }
+    const m0 = { mainSec, brSec, g: f.angle * D2R, e: f.offset, phiA, target: f.target };
     if (branch) {
       let k0 = 0; coarse.forEach((c, i) => { if (c.u < coarse[k0].u) k0 = i; });
-      const curve = Geometry.saddleCurve(rb, Rm, f.angle, e, N, coarse[k0].psi), uMin = Math.min(...curve.map((c) => c.u)), sOff = Geometry.degToS(f.aDeg, od) - rb * curve[0].psi;
-      const pts = curve.map((c, i) => [f.x0 + (c.u - uMin), sOff + rb * (curve[0].psi + (TAU * i) / N)]);
-      return [{ kind: "cutoff", label: `交差(枝管端) ${f.angle}°`, pts, periodic: true, keep: "+x", meta: { rb, Rm, e, uMin, curve } }];
+      const tS = coarse[k0].t, curve = Geometry.saddleSolve(mainSec, brSec, f.angle, f.offset, phiA, N, tS);
+      if (!curve) { issue("error", "交差: 曲線を計算できません"); return []; }
+      const uMin = Math.min(...curve.map((c) => c.u)), sA = sec.sOfPhi(f.aDeg * D2R);
+      const pts = curve.map((c) => [f.x0 + (c.u - uMin), sA + (c.t - tS)]);          // 先端（最も突き出る点）が A=aDeg・x=x0
+      return [{ kind: "cutoff", label: `交差(枝管端) ${f.angle}°`, pts, periodic: true, keep: "+x", meta: { ...m0, curve, uMin, dx: 0, mainX: [-mainSec.rMax * 1.8, mainSec.rMax * 1.8] } }];
     }
-    const curve = Geometry.saddleCurve(rb, Rm, f.angle, e, N, 0), sOff = Geometry.degToS(f.aDeg, od);
-    const pts = curve.map((c) => [f.x0 + c.X, sOff + Rm * Math.atan2(c.Y, c.Z)]);
-    return [{ kind: "hole", label: `交差(主管の取付穴) ${f.angle}°`, pts, periodic: false, scrap: "inside", clearance: f.clearance || 0, meta: { rb, Rm, e, curve } }];
+    const curve = Geometry.saddleSolve(mainSec, brSec, f.angle, f.offset, phiA, N, 0);
+    if (!curve) { issue("error", "交差: 曲線を計算できません"); return []; }
+    const pts = curve.map((c) => [f.x0 + c.X, sec.sOfPhi(phiA + wrapPi(Math.atan2(c.Ym, c.Zm) - phiA))]);
+    return [{ kind: "hole", label: `交差(主管の取付穴) ${f.angle}°`, pts, periodic: false, scrap: "inside", clearance: f.clearance || 0, meta: { ...m0, curve, dx: f.x0, mainX: [0, st.geometry.stockLength] } }];
   },
-  holeLoop(f, R, st) {                              // 局所座標 (dx, dy) の反時計回りの輪郭
+  holeLoop(f, st) {                                    // 局所座標 (dx, dy) の反時計回りの輪郭
     const seg = st.process.maxSeg_mm, out = [];
     if (f.shape === "round") { const rho = f.d / 2, N = Math.max(48, Math.ceil((Math.PI * f.d) / seg)); for (let k = 0; k < N; k++) { const t = (TAU * k) / N; out.push([rho * Math.cos(t), rho * Math.sin(t)]); } return out; }
     if (f.shape === "slot") {
@@ -280,27 +348,24 @@ const Geometry = {
     [[hw - cr, hh - cr, 0], [-hw + cr, hh - cr, 90], [-hw + cr, -hh + cr, 180], [hw - cr, -hh + cr, 270]].forEach(([cx, cy, a0]) => { for (let k = 0; k <= 8; k++) { const t = (a0 + (90 * k) / 8) * D2R; out.push([cx + cr * Math.cos(t), cy + cr * Math.sin(t)]); } });
     return out;
   },
-  hole(f, st) {
-    const od = st.geometry.od, R = od / 2, out = [];
-    const nx = Math.max(1, Math.floor(f.nx || 1)), na = Math.max(1, Math.floor(f.na || 1)), pa = f.pa > 0 ? f.pa : 360 / na;
-    const loop = Geometry.holeLoop(f.shape === "slot" && !(f.l > f.w) ? { ...f, shape: "round", d: f.w } : f, R, st);
-    const rot = f.shape === "round" ? 0 : (f.rot || 0) * D2R, cr = Math.cos(rot), sr = Math.sin(rot);
+  hole(f, st, sec) {
+    const out = [], nx = Math.max(1, Math.floor(f.nx || 1)), na = Math.max(1, Math.floor(f.na || 1)), pa = f.pa > 0 ? f.pa : 360 / na;
+    const loop = Geometry.holeLoop(f.shape === "slot" && !(f.l > f.w) ? { ...f, shape: "round", d: f.w } : f, st);
+    const rot = f.shape === "round" ? 0 : (f.rot || 0) * D2R, cr = Math.cos(rot), sr = Math.sin(rot), radial = sec.kind === "round" && f.shape === "round" && f.proj === "radial", R = sec.rMax;
     for (let j = 0; j < na; j++) for (let i = 0; i < nx; i++) {
-      const cx = f.x + i * f.px, cs = Geometry.degToS(f.aDeg + j * pa, od);
-      const pts = loop.map(([u, v]) => {
-        const dx = u * cr - v * sr, dy = u * sr + v * cr;
-        return [cx + dx, cs + (f.shape === "round" && f.proj === "radial" ? R * Math.asin(Math.max(-1, Math.min(1, dy / R))) : dy)];
-      });
+      const cx = f.x + i * f.px, cs = sec.sOfPhi((f.aDeg + j * pa) * D2R);
+      const pts = loop.map(([u, v]) => { const dx = u * cr - v * sr, dy = u * sr + v * cr; return [cx + dx, cs + (radial ? R * Math.asin(Math.max(-1, Math.min(1, dy / R))) : dy)]; });
       out.push({ kind: "hole", label: `${f.shape === "round" ? "丸穴" : f.shape === "slot" ? "長穴" : "角穴"}${nx * na > 1 ? ` (${i + 1},${j + 1})` : ""}`, pts, periodic: false, scrap: f.scrap, clearance: 0, meta: { shape: f.shape, f, cx, cs } });
     }
     return out;
   },
   buildPaths(st) {
-    const out = [];
-    st.geometry.features.forEach((f, idx) => {
+    const out = [], g = st.geometry, sec = Section.of(g);
+    if (!(sec.P > 0) || !isFinite(sec.P)) return out;
+    g.features.forEach((f, idx) => {
       if (!f.enabled) return;
       try {
-        const r = f.type === "miter" ? Geometry.miter(f, st) : f.type === "saddle" ? Geometry.saddle(f, st) : Geometry.hole(f, st);
+        const r = f.type === "miter" ? Geometry.miter(f, st, sec) : f.type === "saddle" ? Geometry.saddle(f, st, sec) : Geometry.hole(f, st, sec);
         r.forEach((p) => { p.fi = idx; out.push(p); });
       } catch (e) { issue("error", `加工 #${idx + 1}: ${e.message}`); }
     });
@@ -310,20 +375,20 @@ const Geometry = {
 
 /* ====================== motion（機械座標への変換。ここだけが単位変換） ====================== */
 const RoundMotion = { name: "round", zOffset: () => 0 };
-const SquareMotion = { name: "square(予約)", zOffset: () => { throw new Error("角パイプの Z 基準 r(A) は Phase 2 で実装予定です"); } };
+const SquareMotion = { name: "square(mock)", zOffset: (sec, s) => sec.r(s) - sec.r(0) };   // Z = r(A) − r_top（上面中央の半径）。+で軸から離れる＝トーチを上げる
 const Motion = {
   provider: (st) => (st.geometry.type === "square" ? SquareMotion : RoundMotion),
-  toMachine(pt, st) {
-    const od = st.geometry.od, deg = Geometry.sToDeg(pt[1], od);
-    const a = st.motion.a_unit_mode === "mm_equiv" ? pt[1] : deg;                // mm_equiv は予約（弧長mmをそのままA値にする）
-    return { X: pt[0], A: a, Z: Motion.provider(st).zOffset(deg, pt[1]) };
+  toMachine(pt, st, sec) {
+    sec = sec || Section.of(st.geometry);
+    const deg = sec.phi(pt[1]) / D2R;                                        // 丸: s/(π·OD)·360 / 角: 表面点の極角
+    return { X: pt[0], A: st.motion.a_unit_mode === "mm_equiv" ? pt[1] : deg, Z: Motion.provider(st).zOffset(sec, pt[1]) };
   }
 };
 
 /* ====================== process（カーフ補正・リード・タブ・切断順） ====================== */
 const Process = {
   planPath(path, st) {
-    const P = st.process, od = st.geometry.od, C = Math.PI * od, stock = st.geometry.stockLength, periodic = !!path.periodic;
+    const P = st.process, C = Section.of(st.geometry).P, stock = st.geometry.stockLength, periodic = !!path.periodic;
     let pts = path.pts.map((p) => p.slice()), scrapLeft;
     if (path.kind === "hole") {
       if ((areaPoly(pts) < 0) !== (P.holeDir === "cw")) pts.reverse();
@@ -362,7 +427,7 @@ const Process = {
     return { kind: path.kind, label: path.label, pieces, nominal, toolpath: loop, gaps: ts ? ts.gaps : [], scrapLeft, periodic, period: C, path };
   },
   plan(paths, st) {
-    const items = paths.map((p) => Process.planPath(p, st)).filter(Boolean), C = Math.PI * st.geometry.od;
+    const items = paths.map((p) => Process.planPath(p, st)).filter(Boolean), C = Section.of(st.geometry).P;
     if (st.process.order === "holes_first") {
       const nn = (arr) => {
         const rest = arr.slice(), out = []; let cur = [0, 0];
@@ -399,49 +464,58 @@ const Hooks = {
 };
 const GCode = {
   emit(items, st) {
-    const od = st.geometry.od, C = Math.PI * od, P = st.process, L = [], deg = st.motion.a_unit_mode === "deg";
+    const g = st.geometry, sec = Section.of(g), C = sec.P, P = st.process, L = [], deg = st.motion.a_unit_mode === "deg", sq = g.type === "square", hasZ = sq;
     L.push(`; ${VERSION}`,
-      `; geometry=${st.geometry.type} OD_mm=${fmt(od)} wall_mm=${fmt(st.geometry.wall)} stock_mm=${fmt(st.geometry.stockLength)}`,
+      sq ? `; geometry=square W_mm=${fmt(g.w)} H_mm=${fmt(g.h)} Rc_mm=${fmt(g.rc)} wall_mm=${fmt(g.wall)} stock_mm=${fmt(g.stockLength)} OD_mm=n/a`
+         : `; geometry=round OD_mm=${fmt(g.od)} wall_mm=${fmt(g.wall)} stock_mm=${fmt(g.stockLength)}`,
       `; kerf_mm=${fmt(P.kerf_mm)} feed_mm_min=${fmt(P.feed_mm_min, 0)} pierce_s=${fmt(P.pierce_s, 2)}`,
-      `; a_unit_mode=${st.motion.a_unit_mode}${deg ? `  (A[deg] = arc_mm / (PI * ${fmt(od)}) * 360 ; 1deg = ${fmt(C / 360, 4)}mm)` : "  (A = arc_mm, reserved)"}`,
+      `; a_unit_mode=${st.motion.a_unit_mode}${sq ? "  (A[deg] = polar angle of the surface point around the pipe axis; A=0 at top-face center)" : deg ? `  (A[deg] = arc_mm / (PI * ${fmt(g.od)}) * 360 ; 1deg = ${fmt(C / 360, 4)}mm)` : "  (A = arc_mm, reserved)"}`,
       `; thc_hook=${st.thc.mode} emit=${st.thc.emit}`,
       `; feed_compensation=${st.feed_compensation.mode} (G93 hook reserved)`,
       `; lead_in=${P.leadIn.type}:${fmt(P.leadIn.len_mm, 1)}mm lead_out=${P.leadOut.enabled ? "on" : "off"}:${fmt(P.leadOut.len_mm, 1)}mm overlap_deg=${fmt(P.overlap_deg, 1)} tabs=${P.tabs.count}x${fmt(P.tabs.width_mm, 1)}mm`,
-      `; Z: fixed (${Motion.provider(st).name}); A=0 is the top reference of the pipe`,
-      "G21 ; mm", "G90 ; absolute", "G17 G94", P.torchOff, `G0 X${fmt(0)} A${fmt(0)}`);
+      sq ? `; Z = r(A) - r_top  (r_top = H/2 = ${fmt(g.h / 2)}mm; + = away from axis/torch up) [mock: torch tilt & Y axis not modeled]` : `; Z: fixed (${Motion.provider(st).name}); A=0 is the top reference of the pipe`,
+      "G21 ; mm", "G90 ; absolute", "G17 G94", P.torchOff, `G0 X${fmt(0)} A${fmt(0)}${hasZ ? ` Z${fmt(0)}` : ""}`);
+    const zs = (m) => (hasZ ? ` Z${fmt(m.Z)}` : "");
     let n = 0, lastF = null;
     items.forEach((it) => it.pieces.forEach((pc, pi) => {
       const seq = Process.seq(pc); if (seq.length < 2) return;
-      const k = Math.floor(seq[0][1] / C + 1e-9), shifted = seq.map((p) => [p[0], p[1] - k * C]);
-      const mp = shifted.map((p) => Motion.toMachine(p, st));
+      const k = Math.floor(seq[0][1] / C + 1e-9), shifted = seq.map((p) => [p[0], p[1] - k * C]), mp = shifted.map((p) => Motion.toMachine(p, st, sec));
       n++; L.push("", `; --- [${n}] ${it.label}${it.pieces.length > 1 ? ` piece ${pi + 1}/${it.pieces.length}` : ""} | lead-in:${pc.pre.length ? P.leadIn.type : "none"} lead-out:${pc.post.length ? "on" : "off"} ---`);
-      L.push(`G0 X${fmt(mp[0].X)} A${fmt(mp[0].A)}`, P.torchOn, `G4 P${fmt(P.pierce_s, 2)} ; pierce`, ...Hooks.thc.afterPierce(st));
+      L.push(`G0 X${fmt(mp[0].X)} A${fmt(mp[0].A)}${zs(mp[0])}`, P.torchOn, `G4 P${fmt(P.pierce_s, 2)} ; pierce`, ...Hooks.thc.afterPierce(st));
       const cornerThr = Math.cos((180 - st.thc.cornerAngle_deg) * D2R);
       for (let i = 1; i < mp.length; i++) {
         const dX = mp[i].X - mp[i - 1].X, dA = mp[i].A - mp[i - 1].A, dxMm = shifted[i][0] - shifted[i - 1][0], dsMm = shifted[i][1] - shifted[i - 1][1];
-        if (Math.hypot(dX, dA) < 1e-7) continue;
+        if (Math.hypot(dX, dA) < 1e-7 && Math.abs(mp[i].Z - mp[i - 1].Z) < 1e-7) continue;
         if (st.thc.mode === "corner_hold" && i < mp.length - 1) {
           const t1 = vnorm([dxMm, dsMm]), t2 = vnorm([shifted[i + 1][0] - shifted[i][0], shifted[i + 1][1] - shifted[i][1]]);
           if (t1[0] * t2[0] + t1[1] * t2[1] < cornerThr) L.push(...Hooks.thc.corner(st, true), "; (corner)", ...Hooks.thc.corner(st, false));
         }
         const F = Hooks.feed.F({ st, dX, dA, dxMm, dsMm }), Fs = fmt(F, 0);
-        L.push(`G1 X${fmt(mp[i].X)} A${fmt(mp[i].A)}${Fs !== lastF ? ` F${Fs}` : ""}`); lastF = Fs;
+        L.push(`G1 X${fmt(mp[i].X)} A${fmt(mp[i].A)}${zs(mp[i])}${Fs !== lastF ? ` F${Fs}` : ""}`); lastF = Fs;
       }
       L.push(...Hooks.thc.beforeStop(st), P.torchOff);
     }));
-    L.push("", "; --- end ---", P.torchOff, `G0 X${fmt(0)} A${fmt(0)}`, "M2 ; program end");
+    L.push("", "; --- end ---", P.torchOff, `G0 X${fmt(0)} A${fmt(0)}${hasZ ? ` Z${fmt(0)}` : ""}`, "M2 ; program end");
     return L.join("\n");
   }
 };
 
 /* ====================== プリフライト ====================== */
 function preflight(st, paths, items) {
-  const g = st.geometry, P = st.process, C = Math.PI * g.od;
-  if (!(g.od > 0)) issue("error", "外径 OD を入力してください");
-  if (!(g.wall > 0) || g.wall >= g.od / 2) issue("error", "肉厚 t は 0 より大きく OD/2 未満にしてください");
+  const g = st.geometry, P = st.process, sec = Section.of(g), C = sec.P, sq = g.type === "square";
+  if (sq) {
+    if (!(g.w > 0 && g.h > 0)) issue("error", "角パイプ: 幅 W・高さ H を入力してください");
+    else if (!(g.wall > 0) || g.wall * 2 >= Math.min(g.w, g.h)) issue("error", "肉厚 t は 0 より大きく min(W,H)/2 未満にしてください");
+    if (g.rc > Math.min(g.w, g.h) / 2) issue("warn", `外角R ${g.rc}mm が大きすぎるため ${fmt(Math.min(g.w, g.h) / 2, 1)}mm に丸めます`);
+    issue("info", `角パイプ: A=表面点の極角, Z=r(A)−H/2（モック。トーチ傾斜・Y軸は未対応）`);
+  } else {
+    if (!(g.od > 0)) issue("error", "外径 OD を入力してください");
+    if (!(g.wall > 0) || g.wall >= g.od / 2) issue("error", "肉厚 t は 0 より大きく OD/2 未満にしてください");
+    if (st.motion.a_unit_mode === "deg") issue("info", `A軸は deg 出力: 1° = ${fmt(C / 360, 4)}mm（OD ${fmt(g.od, 2)}）`);
+  }
   if (!(P.kerf_mm > 0)) issue("warn", "カーフ幅が 0 以下です（補正なしで出力します）");
   const cutoffs = items.filter((i) => i.kind === "cutoff"), holes = items.filter((i) => i.kind === "hole");
-  st.geometry.features.forEach((f, idx) => {
+  g.features.forEach((f, idx) => {
     if (!f.enabled || f.type !== "hole") return;
     const m = f.shape === "round" ? f.d : f.shape === "slot" ? Math.min(f.l, f.w) : Math.min(f.w, f.h);
     if (m <= P.kerf_mm) issue("error", `穴 #${idx + 1}: 寸法 ${fmt(m, 2)}mm がカーフ幅 ${P.kerf_mm}mm 以下です`);
@@ -450,8 +524,8 @@ function preflight(st, paths, items) {
   const xr = (pts) => [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
   paths.forEach((p) => { const [a, b] = xr(p.pts); if (a < -1e-6 || b > g.stockLength + 1e-6) issue("warn", `${p.label}: 材料の長さ（0〜${g.stockLength}mm）の外にはみ出します（x=${fmt(a, 1)}〜${fmt(b, 1)}）`); });
   holes.forEach((h) => cutoffs.forEach((c) => {
-    const hp = h.nominal, cp = c.nominal; let dmin = Infinity;
-    hp.forEach((q) => cp.forEach((r) => { const ds = Math.abs(q[1] - r[1]) % C, d = Math.hypot(q[0] - r[0], Math.min(ds, C - ds)); if (d < dmin) dmin = d; }));
+    let dmin = Infinity;
+    h.nominal.forEach((q) => c.nominal.forEach((r) => { const ds = Math.abs(q[1] - r[1]) % C, d = Math.hypot(q[0] - r[0], Math.min(ds, C - ds)); if (d < dmin) dmin = d; }));
     const need = Math.max(2 * P.kerf_mm, g.wall);
     if (dmin < need) issue("warn", `${h.label}: 切断線（${c.label}）まで ${fmt(dmin, 1)}mm しかありません（目安 ${fmt(need, 1)}mm 以上）`);
   }));
@@ -459,9 +533,8 @@ function preflight(st, paths, items) {
     if (P.tabs.width_mm < Math.max(2 * P.kerf_mm, 2)) issue("warn", `タブ幅 ${P.tabs.width_mm}mm は極小ブリッジです（目安 ${fmt(Math.max(2 * P.kerf_mm, 2), 1)}mm 以上）`);
     items.forEach((it) => { if (it.gaps.length) { const per = polyLen(it.toolpath); if ((it.gaps.length * P.tabs.width_mm) / per > 0.3) issue("warn", `${it.label}: タブが全周の30%を超えています`); } });
   }
-  const dup = items.length; if (!dup) issue("info", "加工内容がありません。「＋」から追加してください");
+  if (!items.length) issue("info", "加工内容がありません。「＋」から追加してください");
   if (st.thc.mode !== "off") issue("info", `THC: ${st.thc.mode}（${st.thc.emit === "comment" ? "コメントとして出力。実機検証前" : "実行コードとして出力"}）`);
-  if (st.motion.a_unit_mode === "deg") issue("info", `A軸は deg 出力: 1° = ${fmt(C / 360, 4)}mm（OD ${fmt(g.od, 2)}）`);
 }
 
 /* ====================== compute ====================== */
@@ -479,7 +552,7 @@ function compute() {
 const Exporters = {
   wraps(pts, C) { const out = []; for (let k = -2; k <= 2; k++) { const sh = pts.map((p) => [p[0], p[1] + k * C]); if (sh.some((p) => p[1] >= -1e-6 && p[1] <= C + 1e-6)) out.push(sh); } return out; },
   layers(res, st) {
-    const C = Math.PI * st.geometry.od, nominal = [], tool = [], lead = [];
+    const C = Section.of(st.geometry).P, nominal = [], tool = [], lead = [];
     res.items.forEach((it) => {
       nominal.push({ pts: it.nominal, closed: true, per: it.periodic ? C : 0 });
       it.pieces.forEach((pc) => { tool.push({ pts: [...pc.body, ...pc.ov.slice(1)], closed: false }); if (pc.pre.length) lead.push({ pts: pc.pre, closed: false }); if (pc.post.length) lead.push({ pts: pc.post, closed: false }); });
@@ -487,16 +560,16 @@ const Exporters = {
     return { nominal, tool, lead, C };
   },
   svg(res, st) {
-    const g = st.geometry, C = Math.PI * g.od, L = g.stockLength, Y = (s) => fmt(C - s, 3);
+    const g = st.geometry, C = Section.of(g).P, L = g.stockLength, Y = (s) => fmt(C - s, 3);
     const poly = (pts, color, w) => `<polyline fill="none" stroke="${color}" stroke-width="${w}" points="${pts.map((p) => `${fmt(p[0])},${Y(p[1])}`).join(" ")}"/>`;
     const ly = Exporters.layers(res, st), body = [];
     ly.nominal.forEach((n) => Exporters.wraps(n.pts.concat([n.pts[0].slice()].map((q) => [q[0], q[1] + n.per])), C).forEach((w) => body.push(poly(w, "#3b82f6", 0.3))));
     ly.tool.forEach((t) => Exporters.wraps(t.pts, C).forEach((w) => body.push(poly(w, "#16a34a", 0.4))));
     ly.lead.forEach((t) => Exporters.wraps(t.pts, C).forEach((w) => body.push(poly(w, "#c026d3", 0.4))));
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${VERSION}: unrolled pipe OD=${fmt(g.od)} stock=${L} circumference=${fmt(C)} (x=axial mm, y=arc mm; A up) -->\n<svg xmlns="http://www.w3.org/2000/svg" width="${L}mm" height="${fmt(C)}mm" viewBox="0 0 ${L} ${fmt(C)}">\n<rect x="0" y="0" width="${L}" height="${fmt(C)}" fill="none" stroke="#999" stroke-width="0.3"/>\n${body.join("\n")}\n</svg>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${VERSION}: unrolled ${g.type} pipe stock=${L} perimeter=${fmt(C)} (x=axial mm, y=arc mm; A up) -->\n<svg xmlns="http://www.w3.org/2000/svg" width="${L}mm" height="${fmt(C)}mm" viewBox="0 0 ${L} ${fmt(C)}">\n<rect x="0" y="0" width="${L}" height="${fmt(C)}" fill="none" stroke="#999" stroke-width="0.3"/>\n${body.join("\n")}\n</svg>\n`;
   },
   dxf(res, st) {
-    const C = Math.PI * st.geometry.od, out = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
+    const C = Section.of(st.geometry).P, out = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
     const lw = (pts, layer, closed) => { out.push("0", "LWPOLYLINE", "8", layer, "90", String(pts.length), "70", closed ? "1" : "0"); pts.forEach((p) => out.push("10", fmt(p[0], 4), "20", fmt(p[1], 4))); };
     const ly = Exporters.layers(res, st);
     ly.nominal.forEach((n) => { if (n.per) Exporters.wraps(n.pts.concat([[n.pts[0][0], n.pts[0][1] + n.per]]), C).forEach((w) => lw(w, "NOMINAL", false)); else lw(n.pts, "NOMINAL", true); });
@@ -512,8 +585,10 @@ const getPath = (o, p) => p.split(".").reduce((a, k) => (a == null ? a : a[k]), 
 const setPath = (o, p, v) => { const ks = p.split("."), last_ = ks.pop(); ks.reduce((a, k) => a[k], o)[last_] = v; };
 const STATIC = {
   secPipe: [
-    ["geometry.type", "形状（Phase 1 は丸のみ）", "sel", [["round", "丸パイプ"], ["square", "角パイプ（予約）"]], { disabledOpts: ["square"] }],
-    ["geometry.od", "外径 OD (mm)", "num"], ["geometry.wall", "肉厚 t (mm)", "num"], ["geometry.stockLength", "材料の長さ (mm)", "num"]
+    ["geometry.type", "断面形状", "sel", [["round", "丸パイプ"], ["square", "角パイプ"]]],
+    ["geometry.od", "外径 OD (mm)", "num", null, { show: "round" }],
+    ["geometry.w", "幅 W (mm)", "num", null, { show: "square" }], ["geometry.h", "高さ H (mm)", "num", null, { show: "square" }], ["geometry.rc", "外角R (mm)", "num", null, { show: "square" }],
+    ["geometry.wall", "肉厚 t (mm)", "num"], ["geometry.stockLength", "材料の長さ L (mm)", "num"]
   ],
   secProc: [
     ["process.kerf_mm", "カーフ幅 (mm)", "num"], ["process.feed_mm_min", "送り速度 F (mm/min)", "num"], ["process.pierce_s", "ピアス遅延 (s)", "num"],
@@ -538,9 +613,9 @@ const STATIC = {
   ]
 };
 function fieldHtml(path, label, type, opts, opt2) {
-  const id = `f_${path.replace(/\./g, "_")}`, dis = (opt2 && opt2.disabledOpts) || [];
-  if (type === "sel") return `<div><label for="${id}">${label}</label><select id="${id}" data-path="${path}" ${opt2 && opt2.bool ? 'data-bool="1"' : ""}>${opts.map(([v, t]) => `<option value="${v}" ${dis.includes(v) ? "disabled" : ""}>${t}</option>`).join("")}</select></div>`;
-  return `<div><label for="${id}">${label}</label><input id="${id}" data-path="${path}" ${type === "num" ? 'type="number" step="any" inputmode="decimal"' : 'type="text"'} /></div>`;
+  const id = `f_${path.replace(/\./g, "_")}`, dis = (opt2 && opt2.disabledOpts) || [], show = opt2 && opt2.show ? ` data-show="${opt2.show}"` : "";
+  if (type === "sel") return `<div${show}><label for="${id}">${label}</label><select id="${id}" data-path="${path}" ${opt2 && opt2.bool ? 'data-bool="1"' : ""}>${opts.map(([v, t]) => `<option value="${v}" ${dis.includes(v) ? "disabled" : ""}>${t}</option>`).join("")}</select></div>`;
+  return `<div${show}><label for="${id}">${label}</label><input id="${id}" data-path="${path}" ${type === "num" ? 'type="number" step="any" inputmode="decimal"' : 'type="text"'} /></div>`;
 }
 function buildStatic() {
   Object.entries(STATIC).forEach(([id, defs]) => { $(id).innerHTML = defs.map((d) => fieldHtml(d[0], d[1], d[2], d[3], d[4])).join(""); });
@@ -548,6 +623,7 @@ function buildStatic() {
     const f = () => {
       let v = el.tagName === "SELECT" ? el.value : el.type === "number" ? num(el.value, 0) : el.value;
       if (el.dataset.bool) v = v === "true";
+      if (el.dataset.path.startsWith("geometry.")) History.begin();
       setPath(state, el.dataset.path, v); schedule();
     };
     el.addEventListener("input", f); el.addEventListener("change", f);
@@ -565,15 +641,17 @@ const FDEF = {
     ["dir", "最長点の向き A (°)", "num"], ["keep", "残す側", "sel", [["+x", "+X側を残す"], ["-x", "−X側を残す"]]]
   ],
   saddle: (f) => [
-    ["target", "対象", "sel", [["branch", "枝管の端を切る（フィッシュマウス）"], ["main", "主管に取付穴を開ける"]]],
-    ["partnerOD", f.target === "branch" ? "主管の外径 (mm)" : "枝管の外径 (mm)", "num"], ["angle", "交差角度 (°)（90=直角）", "num"], ["offset", "芯ズレオフセット (mm)", "num"],
-    ["x0", f.target === "branch" ? "先端（最も突き出る点）の位置 x0 (mm)" : "枝管の軸が主管軸と交わる位置 x0 (mm)", "num"],
-    ["aDeg", f.target === "branch" ? "展開の向き A (°)" : "取付穴の角度 A (°)", "num"]
-  ].concat(f.target === "main" ? [["clearance", "隙間（溶接ギャップ）(mm)", "num"]] : []),
+    ["target", "対象", "sel", [["branch", "加工物＝枝管：端を相手(主管)に合わせて切る"], ["main", "加工物＝主管：枝管の取付穴を開ける"]]],
+    ["partnerType", "相手管の断面", "sel", [["round", "丸"], ["square", "角"]]]
+  ].concat(f.partnerType === "square" ? [["partnerW", "相手管の幅 W (mm)", "num"], ["partnerH", "相手管の高さ H (mm)", "num"], ["partnerRc", "相手管の外角R (mm)", "num"]] : [["partnerOD", "相手管の外径 (mm)", "num"]])
+    .concat([["angle", "交差角度 (°)（90=直角）", "num"], ["offset", "芯ズレオフセット (mm)", "num"],
+      ["x0", f.target === "branch" ? "先端（最も突き出る点）の位置 x0 (mm)" : "枝管の軸が主管軸と交わる位置 x0 (mm)", "num"],
+      ["aDeg", f.target === "branch" ? "先端の向き A (°)" : "枝管の方向 A (°)（角パイプの角へ向けるなら 45）", "num"]])
+    .concat(f.target === "branch" ? [["mainRot", "主管の回転 (°)（角パイプの角を枝管へ向けるなら 45）", "num"]] : [["clearance", "隙間（溶接ギャップ）(mm)", "num"]]),
   hole: (f) => [
     ["shape", "形", "sel", [["round", "丸穴"], ["slot", "長穴"], ["rect", "角穴"]]],
-    ["x", "軸方向位置 x (mm)", "num"], ["aDeg", "角度 A (°)", "num"]
-  ].concat(f.shape === "round" ? [["d", "穴径 (mm)", "num"], ["proj", "丸穴の投影", "sel", [["radial", "半径方向に投影（実形）"], ["unrolled", "展開図上の円"]]]]
+    ["x", "軸方向位置 x (mm)", "num"], ["aDeg", "角度 A (°)（極角）", "num"]
+  ].concat(f.shape === "round" ? [["d", "穴径 (mm)", "num"]].concat(state.geometry.type === "round" ? [["proj", "丸穴の投影", "sel", [["radial", "半径方向に投影（実形）"], ["unrolled", "展開図上の円"]]]] : [])
     : f.shape === "slot" ? [["l", "全長 (mm)", "num"], ["w", "幅 (mm)", "num"], ["rot", "展開図上の回転 (°)（0=軸方向）", "num"]]
     : [["w", "幅（軸方向）(mm)", "num"], ["h", "高さ（円周方向）(mm)", "num"], ["cr", "角R (mm)", "num"], ["rot", "展開図上の回転 (°)", "num"]]
   ).concat([["scrap", "不要な側", "sel", [["inside", "内側（穴）"], ["outside", "外側（内側が製品）"]]],
@@ -581,31 +659,36 @@ const FDEF = {
 };
 const FTITLE = { miter: "マイターカット", saddle: "交差カット", hole: "穴あけ" };
 function renderFeatures() {
-  const box = $("features");
+  const box = $("features"), n = state.geometry.features.length;
   box.innerHTML = state.geometry.features.map((f, i) => `<div class="feat ${f.enabled ? "" : "off"}" data-i="${i}">
-    <div class="fh"><input type="checkbox" data-en="${i}" ${f.enabled ? "checked" : ""} /><span>#${i + 1} ${FTITLE[f.type]}</span><button class="sec" data-dup="${i}">複製</button><button class="del" data-del="${i}">削除</button></div>
+    <div class="fh"><input type="checkbox" data-en="${i}" ${f.enabled ? "checked" : ""} /><span>#${i + 1} ${FTITLE[f.type]}</span><button class="sec" data-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button><button class="sec" data-down="${i}" ${i === n - 1 ? "disabled" : ""}>↓</button><button class="sec" data-dup="${i}">複製</button><button class="del" data-del="${i}">削除</button></div>
     <div class="grid">${FDEF[f.type](f).map(([k, lab, t, o]) => `<div><label>${lab}</label>${t === "sel" ? `<select data-fi="${i}" data-k="${k}">${o.map(([v, tx]) => `<option value="${v}" ${String(f[k]) === String(v) ? "selected" : ""}>${tx}</option>`).join("")}</select>` : `<input data-fi="${i}" data-k="${k}" type="number" step="any" inputmode="decimal" value="${f[k]}" />`}</div>`).join("")}</div></div>`).join("");
   box.querySelectorAll("[data-fi]").forEach((el) => {
     const f = () => {
+      History.begin();
       const i = Number(el.dataset.fi), k = el.dataset.k, ft = state.geometry.features[i];
       ft[k] = el.tagName === "SELECT" ? el.value : num(el.value, 0);
-      if (el.tagName === "SELECT" && ["shape", "target"].includes(k)) renderFeatures();
+      if (el.tagName === "SELECT" && ["shape", "target", "partnerType"].includes(k)) renderFeatures();
       schedule();
     };
     el.addEventListener("input", f); el.addEventListener("change", f);
   });
-  box.querySelectorAll("[data-en]").forEach((el) => el.addEventListener("change", () => { state.geometry.features[Number(el.dataset.en)].enabled = el.checked; renderFeatures(); schedule(); }));
-  box.querySelectorAll("[data-del]").forEach((el) => el.addEventListener("click", () => { state.geometry.features.splice(Number(el.dataset.del), 1); renderFeatures(); schedule(); }));
-  box.querySelectorAll("[data-dup]").forEach((el) => el.addEventListener("click", () => { const i = Number(el.dataset.dup); state.geometry.features.splice(i + 1, 0, clone(state.geometry.features[i])); renderFeatures(); schedule(); }));
+  const act = (sel, fn) => box.querySelectorAll(sel).forEach((el) => el.addEventListener("click", () => { History.discrete(); fn(Number(el.dataset[sel.slice(6, -1)])); renderFeatures(); schedule(); }));
+  const fs = () => state.geometry.features;
+  box.querySelectorAll("[data-en]").forEach((el) => el.addEventListener("change", () => { History.discrete(); fs()[Number(el.dataset.en)].enabled = el.checked; renderFeatures(); schedule(); }));
+  act("[data-del]", (i) => fs().splice(i, 1));
+  act("[data-dup]", (i) => fs().splice(i + 1, 0, clone(fs()[i])));
+  act("[data-up]", (i) => { if (i > 0) [fs()[i - 1], fs()[i]] = [fs()[i], fs()[i - 1]]; });
+  act("[data-down]", (i) => { if (i < fs().length - 1) [fs()[i + 1], fs()[i]] = [fs()[i], fs()[i + 1]]; });
 }
-["Miter", "Saddle", "Hole"].forEach(() => {});
-$("addMiter").addEventListener("click", () => { state.geometry.features.push(FEATURE_DEFAULTS.miter()); renderFeatures(); schedule(); });
-$("addSaddle").addEventListener("click", () => { state.geometry.features.push(FEATURE_DEFAULTS.saddle()); renderFeatures(); schedule(); });
-$("addHole").addEventListener("click", () => { state.geometry.features.push(FEATURE_DEFAULTS.hole()); renderFeatures(); schedule(); });
+const addFeature = (k) => { History.discrete(); state.geometry.features.push(FEATURE_DEFAULTS[k]()); renderFeatures(); schedule(); };
+$("addMiter").addEventListener("click", () => addFeature("miter"));
+$("addSaddle").addEventListener("click", () => addFeature("saddle"));
+$("addHole").addEventListener("click", () => addFeature("hole"));
 
 /* ====================== 描画：2D展開図 ====================== */
 function draw2D(res) {
-  const cv = $("cv2d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, g = state.geometry, C = Math.PI * g.od;
+  const cv = $("cv2d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, g = state.geometry, sec = Section.of(g), C = sec.P;
   ctx.clearRect(0, 0, W, H);
   let xMin = 0, xMax = g.stockLength;
   res.items.forEach((it) => it.pieces.forEach((pc) => Process.seq(pc).forEach((p) => { xMin = Math.min(xMin, p[0]); xMax = Math.max(xMax, p[0]); })));
@@ -615,7 +698,7 @@ function draw2D(res) {
   ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.strokeRect(X(0), Y(C), g.stockLength * k, C * k);
   ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.textAlign = "right";
   const yDeg = state.view.yAxis === "deg";
-  (yDeg ? [0, 90, 180, 270, 360] : [0, 0.25, 0.5, 0.75, 1].map((r) => r * C)).forEach((v) => { const s = yDeg ? Geometry.degToS(v, g.od) : v; ctx.fillText(yDeg ? `${v}°` : fmt(v, 0), padL - 6, Y(s) + 4); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(xMin), Y(s)); ctx.lineTo(X(xMax), Y(s)); ctx.stroke(); });
+  (yDeg ? [0, 90, 180, 270, 360] : [0, 0.25, 0.5, 0.75, 1].map((r) => r * C)).forEach((v) => { const s = yDeg ? Geometry.degToS(v, sec) : v; ctx.fillText(yDeg ? `${v}°` : fmt(v, 0), padL - 6, Y(s) + 4); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(xMin), Y(s)); ctx.lineTo(X(xMax), Y(s)); ctx.stroke(); });
   ctx.textAlign = "center";
   for (let x = Math.ceil(xMin / 50) * 50; x <= xMax; x += 50) { ctx.fillText(String(x), X(x), H - 10); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(x), Y(C)); ctx.stroke(); }
   ctx.save(); ctx.beginPath(); ctx.rect(padL, Y(C), W - padL - padR, C * k); ctx.clip();
@@ -641,57 +724,43 @@ function draw2D(res) {
 
 /* ====================== 描画：簡易3D ====================== */
 const view3 = { yaw: -0.7, pitch: 0.55 };
-function saddleStub(sad, st) {
-  const od = st.geometry.od, branch = sad.target === "branch", rb = (branch ? od : sad.partnerOD) / 2, Rm = (branch ? sad.partnerOD : od) / 2;
-  const curve = Geometry.saddleCurve(rb, Rm, sad.angle, sad.offset, 96, 0);
-  return curve ? { rb, Rm, curve, g: sad.angle * D2R, e: sad.offset } : null;
-}
+const workCurve = (p, sec) => { const pts = p.pts.concat([p.periodic ? [p.pts[0][0], p.pts[0][1] + sec.P] : p.pts[0]]); return { pts: pts.map(([x, s]) => { const [y, z] = sec.point(s); return [x, y, z]; }), color: "#f87171" }; };
 function buildScene(res) {
-  const g = state.geometry, R = g.od / 2, L = g.stockLength, pipes = [], curves = [];
-  const feats = g.features.filter((f) => f.enabled), sb = feats.find((f) => f.type === "saddle" && f.target === "branch");
-  if (sb) {
-    const s = saddleStub(sb, state);
-    if (s) { pipes.push({ kind: "x", R: s.Rm, x0: -s.Rm * 1.8, x1: s.Rm * 1.8 }); pipes.push({ kind: "dir", ...s, len: 90, dx: 0, rotA: 0 }); curves.push({ pts: s.curve.map((c) => [c.X, c.Y, c.Z]), color: "#f87171" }); }
+  const g = state.geometry, sec = Section.of(g), pipes = [], curves = [], sad = res.paths.find((p) => p.meta && p.meta.curve);
+  if (sad) {
+    const m = sad.meta;
+    pipes.push({ kind: "prism", sec: m.mainSec, x0: m.mainX[0], x1: m.mainX[1] }); pipes.push({ kind: "stub", ...m, len: 90 });
+    curves.push({ pts: m.curve.map((c) => [m.dx + c.X, c.Ym, c.Zm]), color: "#f87171" });
+    if (sad.kind === "hole") res.paths.forEach((p) => { if (p !== sad && !(p.meta && p.meta.curve)) curves.push(workCurve(p, sec)); });
     return { pipes, curves };
   }
-  pipes.push({ kind: "x", R, x0: 0, x1: L });
-  res.paths.forEach((p) => {
-    if (p.kind === "hole" && p.meta && p.meta.curve) return;
-    const pts = p.pts.concat(p.periodic ? [[p.pts[0][0], p.pts[0][1] + Math.PI * g.od]] : [p.pts[0]]);
-    curves.push({ pts: pts.map(([x, s]) => { const f = s / R; return [x, R * Math.sin(f), R * Math.cos(f)]; }), color: "#f87171" });
-  });
-  feats.filter((f) => f.type === "saddle" && f.target === "main").forEach((f) => {
-    const s = saddleStub(f, state); if (!s) return;
-    const a = f.aDeg * D2R, rot = ([X, Y, Z]) => [X + f.x0, Y * Math.cos(a) + Z * Math.sin(a), -Y * Math.sin(a) + Z * Math.cos(a)];
-    curves.push({ pts: s.curve.map((c) => rot([c.X, c.Y, c.Z])), color: "#f87171" });
-    pipes.push({ kind: "dir", ...s, len: 70, dx: f.x0, rotA: a });
-  });
+  pipes.push({ kind: "prism", sec, x0: 0, x1: g.stockLength });
+  res.paths.forEach((p) => curves.push(workCurve(p, sec)));
   return { pipes, curves };
 }
 function draw3D(res) {
   const cv = $("cv3d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
   const sc = buildScene(res), cy = Math.cos(view3.yaw), sy = Math.sin(view3.yaw), cp = Math.cos(view3.pitch), sp = Math.sin(view3.pitch);
-  const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy, z2 = y1 * sp + Z * cp; return [x1, z2]; };
-  const lines = [];     // [pts3d[], color, width]
+  const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy; return [x1, y1 * sp + Z * cp]; };
+  const lines = [];
   sc.pipes.forEach((p) => {
-    if (p.kind === "x") {
-      const n = 18; for (let a = 0; a < 16; a++) { const t = (TAU * a) / 16; lines.push([[[p.x0, p.R * Math.sin(t), p.R * Math.cos(t)], [p.x1, p.R * Math.sin(t), p.R * Math.cos(t)]], "#475569", 1]); }
-      const steps = Math.max(2, Math.min(14, Math.round((p.x1 - p.x0) / 30)));
-      for (let k = 0; k <= steps; k++) { const x = p.x0 + ((p.x1 - p.x0) * k) / steps, ring = []; for (let a = 0; a <= 36; a++) { const t = (TAU * a) / 36; ring.push([x, p.R * Math.sin(t), p.R * Math.cos(t)]); } lines.push([ring, "#64748b", 1]); }
+    if (p.kind === "prism") {
+      const ol = Section.outline(p.sec, 48), steps = Math.max(2, Math.min(14, Math.round((p.x1 - p.x0) / 30)));
+      ol.forEach(([y, z], i) => { if (i % 3 === 0) lines.push([[[p.x0, y, z], [p.x1, y, z]], "#475569", 1]); });
+      for (let k = 0; k <= steps; k++) { const x = p.x0 + ((p.x1 - p.x0) * k) / steps; lines.push([ol.concat([ol[0]]).map(([y, z]) => [x, y, z]), "#64748b", 1]); }
     } else {
-      const sg = Math.sin(p.g), cg = Math.cos(p.g), d = [cg, 0, sg], n1 = [-sg, 0, cg], n2 = [0, 1, 0], A0 = [0, p.e, 0];
-      const tf = ([X, Y, Z]) => { const a = p.rotA, Xs = X + p.dx; return [Xs, Y * Math.cos(a) + Z * Math.sin(a), -Y * Math.sin(a) + Z * Math.cos(a)]; };
-      const uMax = Math.max(...p.curve.map((c) => c.u)) + p.len;
-      p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[tf([c.X, c.Y, c.Z]), tf([c.X + d[0] * p.len, c.Y + d[1] * p.len, c.Z + d[2] * p.len])], "#7c8aa5", 1]); });
-      [0.4, 0.7, 1].forEach((r) => { const u = Math.min(...p.curve.map((c) => c.u)) + (uMax - Math.min(...p.curve.map((c) => c.u))) * r, ring = []; for (let a = 0; a <= 36; a++) { const t = (TAU * a) / 36; ring.push(tf([A0[0] + u * d[0] + p.rb * (Math.cos(t) * n1[0] + Math.sin(t) * n2[0]), A0[1] + u * d[1] + p.rb * (Math.cos(t) * n1[1] + Math.sin(t) * n2[1]), A0[2] + u * d[2] + p.rb * (Math.cos(t) * n1[2] + Math.sin(t) * n2[2])])); } lines.push([ring, "#7c8aa5", 1]); });
+      const sg = Math.sin(p.g), cg = Math.cos(p.g), ca = Math.cos(p.phiA), sa = Math.sin(p.phiA), ol = Section.outline(p.brSec, 48);
+      const W3 = (u, c2, c1) => { const Yb = p.e + c2, Zb = u * sg + c1 * cg; return [p.dx + u * cg - c1 * sg, Yb * ca + Zb * sa, -Yb * sa + Zb * ca]; };
+      const us = p.curve.map((c) => c.u), u0 = Math.min(...us), u1 = Math.max(...us) + p.len;
+      p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[[p.dx + c.X, c.Ym, c.Zm], W3(c.u + p.len, c.Yb - p.e, 0).map((v, k) => (k === 0 ? p.dx + c.X + p.len * cg : k === 1 ? c.Ym + p.len * sg * sa : c.Zm + p.len * sg * ca))], "#7c8aa5", 1]); });
+      [0.4, 0.7, 1].forEach((r) => { const u = u0 + (u1 - u0) * r; lines.push([ol.concat([ol[0]]).map(([y, z]) => W3(u, y, z)), "#7c8aa5", 1]); });
     }
   });
   sc.curves.forEach((c) => lines.push([c.pts, c.color, 2.4]));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   lines.forEach((l) => l[0].forEach((q) => { const [a, b] = proj(q); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }));
   if (!(x1 > x0)) return;
-  const k = Math.min((W - 40) / (x1 - x0 || 1), (H - 40) / (y1 - y0 || 1));
-  const P = (q) => { const [a, b] = proj(q); return [20 + (W - 40) / 2 + (a - (x0 + x1) / 2) * k, 20 + (H - 40) / 2 - (b - (y0 + y1) / 2) * k]; };
+  const k = Math.min((W - 40) / (x1 - x0 || 1), (H - 40) / (y1 - y0 || 1)), P = (q) => { const [a, b] = proj(q); return [20 + (W - 40) / 2 + (a - (x0 + x1) / 2) * k, 20 + (H - 40) / 2 - (b - (y0 + y1) / 2) * k]; };
   lines.forEach(([pts, color, w]) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, i) => { const [a, b] = P(q); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke(); });
   ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.fillText("X→軸方向 / Z↑ A=0（パイプ上面）", 10, H - 8);
 }
@@ -703,10 +772,30 @@ function draw3D(res) {
   [["v3Iso", -0.7, 0.55], ["v3Top", 0, 1.5], ["v3Side", 0, 0], ["v3End", -1.5708, 0]].forEach(([id, y, p]) => $(id).addEventListener("click", () => { view3.yaw = y; view3.pitch = p; if (last) draw3D(last); }));
 })();
 
+/* ====================== Undo（加工内容＋パイプ寸法のスナップショット履歴） ====================== */
+const History = {
+  stack: [], base: null, timer: 0, max: 50,
+  snap() { return JSON.stringify(state.geometry); },
+  begin() { if (this.base === null) this.base = this.snap(); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 700); },   // 連続入力は1手にまとめる
+  push(s) { if (this.stack[this.stack.length - 1] === s) return; this.stack.push(s); if (this.stack.length > this.max) this.stack.shift(); },
+  flush() { clearTimeout(this.timer); if (this.base !== null) { if (this.base !== this.snap()) this.push(this.base); this.base = null; } this.btn(); },
+  discrete() { this.flush(); this.push(this.snap()); this.btn(); },                                                                                        // 追加・削除・複製・並び替えの直前
+  undo() {
+    this.flush(); const s = this.stack.pop(); if (!s) return;
+    state.geometry = Object.assign(defaultState().geometry, JSON.parse(s));
+    this.btn(); syncStatic(); renderFeatures(); refresh();
+  },
+  btn() { const b = $("undoBtn"); b.disabled = !this.stack.length; b.textContent = `↩ Undo${this.stack.length ? ` (${this.stack.length})` : ""}`; }
+};
+$("undoBtn").addEventListener("click", () => History.undo());
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) { e.preventDefault(); History.undo(); } });
+function applyShow() { document.querySelectorAll("[data-show]").forEach((el) => { el.style.display = el.dataset.show === state.geometry.type ? "" : "none"; }); }
+
 /* ====================== 再計算・描画 ====================== */
 let timer = 0;
 function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 120); }
 function refresh() {
+  applyShow();
   const res = compute();
   $("gcode").value = res.gcode;
   const list = res.issues.slice().sort((a, b) => ({ error: 0, warn: 1, info: 2 }[a.level] - { error: 0, warn: 1, info: 2 }[b.level]));
@@ -735,14 +824,14 @@ $("dxfBtn").addEventListener("click", () => { refresh(); download(`${outName()}.
 const PKEY = "snappipe.presets.v1";
 const presets = () => { try { return JSON.parse(localStorage.getItem(PKEY) || "{}"); } catch (_) { return {}; } };
 function renderPresets() { const p = presets(); $("preList").innerHTML = Object.keys(p).map((k) => `<option>${esc(k)}</option>`).join("") || '<option value="">（なし）</option>'; }
-function setState(s) { state = Object.assign(defaultState(), clone(s)); ["geometry", "process", "motion", "thc", "feed_compensation", "view"].forEach((k) => { state[k] = Object.assign(defaultState()[k], clone(s[k] || {})); }); syncStatic(); renderFeatures(); refresh(); }
+function setState(s) { History.discrete(); state = Object.assign(defaultState(), clone(s)); ["geometry", "process", "motion", "thc", "feed_compensation", "view"].forEach((k) => { state[k] = Object.assign(defaultState()[k], clone(s[k] || {})); }); syncStatic(); renderFeatures(); refresh(); }
 $("preSave").addEventListener("click", () => { const n = $("preName").value.trim(); if (!n) { $("preMsg").textContent = "⚠️ プリセット名を入力してください"; return; } try { const p = presets(); p[n] = clone(state); localStorage.setItem(PKEY, JSON.stringify(p)); renderPresets(); $("preList").value = n; $("preMsg").textContent = `✅ 「${n}」を保存しました`; } catch (e) { $("preMsg").textContent = "⚠️ 保存できませんでした（ブラウザの保存領域）"; } });
 $("preLoad").addEventListener("click", () => { const p = presets(), n = $("preList").value; if (!p[n]) { $("preMsg").textContent = "⚠️ 読み込むプリセットがありません"; return; } setState(p[n]); $("preName").value = n; $("preMsg").textContent = `✅ 「${n}」を読み込みました`; });
 $("preDel").addEventListener("click", () => { const p = presets(), n = $("preList").value; if (!p[n]) return; delete p[n]; localStorage.setItem(PKEY, JSON.stringify(p)); renderPresets(); $("preMsg").textContent = `🗑 「${n}」を削除しました`; });
 
 /* ====================== 起動 ====================== */
 buildStatic(); syncStatic(); renderPresets(); renderFeatures(); refresh();
-window.SnapPipe = { get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, FEATURE_DEFAULTS, get last() { return last; }, fmt };
+window.SnapPipe = { get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
 })();
 </script>
 </body>
