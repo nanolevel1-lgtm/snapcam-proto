@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SnapPipe Phase 1 MVP v0.1</title>
+<style>
+:root{--bg:#0f172a;--panel:#1e293b;--panel2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--border:#334155}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--text);line-height:1.5;padding:14px}
+.wrap{max-width:980px;margin:0 auto;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px}
+h1{font-size:1.25rem;margin:0 0 4px}h1 small{font-size:.8rem;color:var(--muted);font-weight:400}
+h2{font-size:1.02rem;margin:0 0 10px;padding-left:10px;border-left:4px solid var(--accent)}
+label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:3px}
+input,select,textarea,button{width:100%;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);padding:9px 10px;font-size:.92rem}
+input[type=checkbox]{width:auto}
+textarea{min-height:200px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.78rem}
+button{background:var(--accent);border:none;font-weight:700;cursor:pointer;touch-action:manipulation}
+button.sec{background:#334155}button.ok{background:#16a34a}button.del{background:#7f1d1d;width:auto;padding:6px 10px;font-size:.8rem}
+button:disabled,select:disabled,input:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row>button{flex:1;min-width:120px}
+.feat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:10px}
+.feat.off{opacity:.55}
+.fh{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:700}.fh span{flex:1}.fh button{width:auto;padding:6px 10px;font-size:.78rem}
+.pf{font-size:.86rem;padding:6px 10px;border-radius:8px;margin-top:6px;border:1px solid var(--border)}
+.pf.error{background:#450a0a;border-color:#ef4444}.pf.warn{background:#3b2a05;border-color:#f59e0b}.pf.info{background:#0b2a3b;border-color:#38bdf8}.pf.ok{background:#052e16;border-color:#22c55e}
+canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--border);touch-action:none}
+.muted{color:var(--muted);font-size:.8rem}
+.tag{display:inline-block;padding:1px 7px;border-radius:99px;background:#334155;font-size:.72rem;margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>SnapPipe <small>Phase 1 MVP v0.1 ／ 丸パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
+    <div class="muted">内部計算はすべて mm（展開図：X=軸方向 / Y=円周方向の弧長）。Gコードの A 軸は <b>deg</b>（A = 弧長 ÷ (π×OD) × 360）で出力します。実機未検証です。必ず空運転（トーチOFF）で確認してから使ってください。</div>
+  </div>
+
+  <div class="card">
+    <h2>1. パイプ・材料</h2>
+    <div class="grid" id="secPipe"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. 加工内容</h2>
+    <div class="muted">上から順に並べますが、実際の切断順は「穴・内部カット → 端面／外形」を優先します（加工条件の「切断順」で変更可）。</div>
+    <div class="row">
+      <button class="ok" id="addMiter">＋ マイターカット</button>
+      <button class="ok" id="addSaddle">＋ 交差カット（サドル／フィッシュマウス）</button>
+      <button class="ok" id="addHole">＋ 穴あけ（丸・長穴・角穴）</button>
+    </div>
+    <div id="features"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. 加工条件（プラズマ）</h2>
+    <div class="grid" id="secProc"></div>
+  </div>
+
+  <div class="card">
+    <h2>4. 確認（プリフライト・展開図・3D）</h2>
+    <div id="preflight"></div>
+    <div class="row">
+      <button class="sec" id="yAxisBtn">縦軸: 弧長 mm</button>
+      <button class="sec" id="nomBtn">元の形（青）: 表示</button>
+    </div>
+    <label style="margin-top:8px">2D展開図（横＝軸方向 X mm ／ 縦＝円周方向。緑=切断パス、紫=リードイン/アウト、橙=タブ、赤点線=早送り、○=ピアス、数字=切断順）</label>
+    <canvas id="cv2d" width="900" height="520"></canvas>
+    <label style="margin-top:10px">簡易3D（ドラッグで回転。赤=切断線）</label>
+    <canvas id="cv3d" width="900" height="440"></canvas>
+    <div class="row"><button class="sec" id="v3Iso">斜め</button><button class="sec" id="v3Top">真上</button><button class="sec" id="v3Side">真横</button><button class="sec" id="v3End">軸方向から</button></div>
+  </div>
+
+  <div class="card">
+    <h2>5. 出力</h2>
+    <div class="grid"><div><label for="outName">ファイル名（拡張子は自動）</label><input id="outName" type="text" value="snappipe" /></div></div>
+    <div class="row">
+      <button id="genBtn">⚙️ Gコード再生成</button>
+      <button class="sec" id="copyBtn">コピー</button>
+      <button class="ok" id="saveGcBtn">💾 .gcode 保存</button>
+      <button class="sec" id="svgBtn">SVG書き出し</button>
+      <button class="sec" id="dxfBtn">DXF書き出し</button>
+    </div>
+    <div id="outMsg" class="muted" style="min-height:1.3em;margin-top:6px"></div>
+    <textarea id="gcode" readonly></textarea>
+  </div>
+
+  <div class="card">
+    <h2>6. プリセット（このブラウザに保存）</h2>
+    <div class="grid">
+      <div><label for="preName">プリセット名</label><input id="preName" type="text" placeholder="例: 60.5×3.2 配管用" /></div>
+      <div><label for="preList">保存済み</label><select id="preList"></select></div>
+    </div>
+    <div class="row"><button class="ok" id="preSave">保存</button><button class="sec" id="preLoad">読み込む</button><button class="del" id="preDel">削除</button></div>
+    <div id="preMsg" class="muted" style="min-height:1.3em;margin-top:6px"></div>
+  </div>
+
+  <div class="card">
+    <h2>7. 拡張フック（予約・安全側の既定）</h2>
+    <div class="grid" id="secHook"></div>
+    <div class="muted" style="margin-top:6px">THC は既定でOFF。AUTO／コーナー保持を選んでも、既定ではコメントとしてのみ出力します（実機検証後に「実行コードとして出力」へ）。A軸 mm換算・G93 は予約で、現在は選べません。</div>
+  </div>
+</div>
+
+<script>
+(function () {
+"use strict";
+const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.1 (Phase 1 MVP)";
+const $ = (id) => document.getElementById(id);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
+const fmt = (v, n = 3) => { const r = Number(v.toFixed(n)); return (r === 0 ? 0 : r).toFixed(n); };
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ====================== state ====================== */
+function defaultState() {
+  return {
+    app: "SnapPipe", schema: 1,
+    geometry: { type: "round", od: 60.5, wall: 3.2, stockLength: 300, features: [] },
+    process: {
+      kerf_mm: 1.5, feed_mm_min: 1800, pierce_s: 0.5,
+      leadIn: { type: "arc", len_mm: 5 }, leadOut: { enabled: true, len_mm: 5 },
+      overlap_deg: 3, holeOverlap_mm: 1, holeDir: "cw",
+      tabs: { count: 0, width_mm: 4 }, order: "holes_first", minHoleFactor: 1.5, maxSeg_mm: 1.0,
+      torchOn: "M3 S1000", torchOff: "M5"
+    },
+    motion: { a_unit_mode: "deg", zProvider: "round" },
+    thc: { mode: "off", emit: "comment", cornerAngle_deg: 35, templates: { afterPierce: "M62 P0 ; THC on (template)", beforeStop: "M63 P0 ; THC off (template)", cornerHoldOn: "M62 P1 ; corner hold on (template)", cornerHoldOff: "M63 P1 ; corner hold off (template)" } },
+    feed_compensation: { mode: "none" },
+    view: { yAxis: "mm", nominal: true }
+  };
+}
+const FEATURE_DEFAULTS = {
+  miter: () => ({ type: "miter", enabled: true, x0: 100, angle: 45, base: "face", ref: "center", dir: 0, keep: "+x" }),
+  saddle: () => ({ type: "saddle", enabled: true, target: "branch", partnerOD: 114.3, angle: 90, offset: 0, x0: 30, aDeg: 0, clearance: 0 }),
+  hole: () => ({ type: "hole", enabled: true, shape: "round", x: 150, aDeg: 0, d: 12, l: 30, w: 10, h: 20, cr: 2, rot: 0, proj: "radial", scrap: "inside", nx: 1, px: 30, na: 1, pa: 0 })
+};
+let state = defaultState();
+let issues = [];
+const issue = (level, msg) => issues.push({ level, msg });
+
+/* ====================== 2D ポリライン補助（mm空間 [x,s]） ====================== */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const vlen = (v) => Math.hypot(v[0], v[1]);
+const vnorm = (v) => { const l = vlen(v) || 1; return [v[0] / l, v[1] / l]; };
+const areaPoly = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; };
+const pip = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+const polyLen = (p) => { let t = 0; for (let i = 1; i < p.length; i++) t += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return t; };
+function dedupe(p) { const o = []; p.forEach((q) => { const l = o[o.length - 1]; if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) > 1e-9) o.push(q); }); return o; }
+function slicePoly(p, a, b) {          // 始点からの弧長 a〜b の部分
+  const out = []; let acc = 0;
+  for (let i = 1; i < p.length; i++) {
+    const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]), s0 = acc, s1 = acc + l; acc = s1;
+    if (s1 < a - 1e-12 || s0 > b + 1e-12 || l < 1e-12) continue;
+    const t0 = Math.max(0, (a - s0) / l), t1 = Math.min(1, (b - s0) / l);
+    const at = (t) => [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t];
+    if (!out.length) out.push(at(t0));
+    out.push(at(t1));
+  }
+  return dedupe(out);
+}
+function sliceCyclic(loop, a, b, period) {      // loop: 始点＝終点の閉じたポリライン。a..b は周を越えてもよい
+  const L = polyLen(loop);
+  if (b <= L) return slicePoly(loop, a, b);
+  const first = slicePoly(loop, a, L), second = slicePoly(loop, 0, b - L).map((q) => [q[0], q[1] + period]);
+  return dedupe(first.concat(second));
+}
+function offsetVertex(a, p, b, d) {
+  const t1 = vnorm(sub(p, a)), t2 = vnorm(sub(b, p)), n1 = [-t1[1], t1[0]], n2 = [-t2[1], t2[0]];
+  let nx = n1[0] + n2[0], ny = n1[1] + n2[1];
+  const l = Math.hypot(nx, ny);
+  if (l < 1e-9) return [p[0] + n1[0] * d, p[1] + n1[1] * d];
+  nx /= l; ny /= l;
+  const k = d / Math.max(nx * n1[0] + ny * n1[1], 0.3);
+  return [p[0] + nx * k, p[1] + ny * k];
+}
+function offsetClosed(pts, d, period) {         // d>0 は進行方向の左へ。period>0 なら円周方向に周期的
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    let a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    if (period) { if (i === 0) a = [a[0], a[1] - period]; if (i === n - 1) b = [b[0], b[1] + period]; }
+    out.push(offsetVertex(a, pts[i], b, d));
+  }
+  return out;
+}
+function segInter(p1, p2, p3, p4) {
+  const o = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  return o(p3, p4, p1) * o(p3, p4, p2) < -1e-12 && o(p1, p2, p3) * o(p1, p2, p4) < -1e-12;
+}
+function selfIntersects(p, closed) {
+  const n = p.length, m = closed ? n : n - 1;
+  if (n > 3000) return false;
+  for (let i = 0; i < m; i++) for (let j = i + 2; j < m; j++) {
+    if (closed && i === 0 && j === m - 1) continue;
+    if (segInter(p[i], p[(i + 1) % n], p[j], p[(j + 1) % n])) return true;
+  }
+  return false;
+}
+function leadPts(kind, P, T, Ns, type, L) {      // kind: "in"（Pで接続して終わる）/ "out"（Pから出ていく）
+  if (type === "arc") {
+    const C = [P[0] + Ns[0] * L, P[1] + Ns[1] * L], u = [-Ns[0], -Ns[1]], ccw = u[0] * T[1] - u[1] * T[0] > 0, sw = ccw ? Math.PI / 2 : -Math.PI / 2;
+    const a1 = Math.atan2(P[1] - C[1], P[0] - C[0]), pts = [];
+    for (let k = 0; k <= 10; k++) { const a = kind === "in" ? a1 - sw + (sw * k) / 10 : a1 + (sw * k) / 10; pts.push([C[0] + L * Math.cos(a), C[1] + L * Math.sin(a)]); }
+    return pts;
+  }
+  const ang = type === "line45" ? Math.PI / 4 : Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang);
+  const dx = T[0] * L * c + Ns[0] * L * s, dy = T[1] * L * c + Ns[1] * L * s;
+  return kind === "in" ? [[P[0] - T[0] * L * c + Ns[0] * L * s, P[1] - T[1] * L * c + Ns[1] * L * s], P] : [P, [P[0] + dx, P[1] + dy]];
+}
+function tabsSplit(loop, count, width, period) {  // loop: 始点＝終点の閉じたポリライン
+  const L = polyLen(loop); let n = Math.floor(count);
+  n = Math.min(n, Math.floor(L / (width * 4)));
+  if (n < 1 || !(width > 0)) return null;
+  const centers = []; for (let k = 0; k < n; k++) centers.push(((k + 0.5) * L) / n);
+  const kept = [], gaps = [];
+  for (let k = 0; k < n; k++) {
+    const gs = centers[k] - width / 2, ge = centers[k] + width / 2, nextGs = (k + 1 < n ? centers[k + 1] : centers[0] + L) - width / 2;
+    gaps.push(sliceCyclic(loop, gs < 0 ? gs + L : gs, (gs < 0 ? gs + L : gs) + width, period));
+    kept.push(sliceCyclic(loop, ge, nextGs, period));
+  }
+  return { kept: kept.filter((k) => k.length > 1), gaps, n };
+}
+
+/* ====================== geometry ====================== */
+const Geometry = {
+  circ: (od) => Math.PI * od,
+  sToDeg: (s, od) => (s / (Math.PI * od)) * 360,                  // A(deg) = 弧長 / (π·OD) × 360
+  degToS: (a, od) => (a / 360) * Math.PI * od,
+  miter(f, st) {
+    const od = st.geometry.od, R = od / 2, C = Math.PI * od;
+    let thDeg = f.base === "axis" ? 90 - f.angle : f.angle;
+    if (!(thDeg >= 0 && thDeg < 85)) { issue("error", `マイター: 端面基準の角度は 0〜85° にしてください（現在 ${fmt(thDeg, 1)}°）`); return []; }
+    if (thDeg > 70) issue("warn", `マイター: 端面基準 ${fmt(thDeg, 1)}° はとがりが非常に長くなります`);
+    const amp = R * Math.tan(thDeg * D2R), xc = f.ref === "min" ? f.x0 + amp : f.ref === "max" ? f.x0 - amp : f.x0, phi0 = f.dir * D2R;
+    const N = Math.max(180, Math.ceil(Math.hypot(C, 4 * amp) / st.process.maxSeg_mm)), sStart = (f.keep === "+x" ? phi0 + Math.PI : phi0) * R, pts = [];
+    for (let k = 0; k < N; k++) { const s = sStart + (C * k) / N; pts.push([xc + amp * Math.cos(s / R - phi0), s]); }
+    return [{ kind: "cutoff", label: `マイター ${f.angle}°`, pts, periodic: true, keep: f.keep, meta: { amp, xc } }];
+  },
+  saddleCurve(rb, Rm, gamDeg, e, n, psi0) {       // 枝管(半径rb)が主管(半径Rm)に角度γ・芯ズレeで交わる曲線
+    const g = gamDeg * D2R, sg = Math.sin(g), cg = Math.cos(g), out = [];
+    for (let k = 0; k < n; k++) {
+      const psi = (psi0 || 0) + (TAU * k) / n, y = e + rb * Math.sin(psi);
+      if (Math.abs(y) > Rm) return null;
+      const zs = Math.sqrt(Rm * Rm - y * y), u = (zs - rb * Math.cos(psi) * cg) / sg;
+      out.push({ psi, u, X: u * cg - rb * Math.cos(psi) * sg, Y: y, Z: zs });
+    }
+    return out;
+  },
+  saddle(f, st) {
+    const od = st.geometry.od, C = Math.PI * od, branch = f.target === "branch";
+    const rb = (branch ? od : f.partnerOD) / 2, Rm = (branch ? f.partnerOD : od) / 2, e = f.offset;
+    if (!(rb > 0 && Rm > 0)) { issue("error", "交差: 外径を入力してください"); return []; }
+    if (Math.abs(e) + rb > Rm + 1e-9) { issue("error", `交差: 枝管が主管に収まりません（|芯ズレ|+枝管半径 = ${fmt(Math.abs(e) + rb, 2)} > 主管半径 ${fmt(Rm, 2)}）。枝管≦主管の「サドル」のみ対応です`); return []; }
+    if (!(f.angle >= 15 && f.angle <= 90)) { issue("warn", `交差: 交差角度は 15〜90° を想定しています（現在 ${f.angle}°）`); if (!(f.angle > 5 && f.angle <= 90)) return []; }
+    const N = Math.max(240, Math.ceil((TAU * Math.max(rb, 10)) / st.process.maxSeg_mm) * 2);
+    const coarse = Geometry.saddleCurve(rb, Rm, f.angle, e, 120, 0);
+    if (branch) {
+      let k0 = 0; coarse.forEach((c, i) => { if (c.u < coarse[k0].u) k0 = i; });
+      const curve = Geometry.saddleCurve(rb, Rm, f.angle, e, N, coarse[k0].psi), uMin = Math.min(...curve.map((c) => c.u)), sOff = Geometry.degToS(f.aDeg, od) - rb * curve[0].psi;
+      const pts = curve.map((c, i) => [f.x0 + (c.u - uMin), sOff + rb * (curve[0].psi + (TAU * i) / N)]);
+      return [{ kind: "cutoff", label: `交差(枝管端) ${f.angle}°`, pts, periodic: true, keep: "+x", meta: { rb, Rm, e, uMin, curve } }];
+    }
+    const curve = Geometry.saddleCurve(rb, Rm, f.angle, e, N, 0), sOff = Geometry.degToS(f.aDeg, od);
+    const pts = curve.map((c) => [f.x0 + c.X, sOff + Rm * Math.atan2(c.Y, c.Z)]);
+    return [{ kind: "hole", label: `交差(主管の取付穴) ${f.angle}°`, pts, periodic: false, scrap: "inside", clearance: f.clearance || 0, meta: { rb, Rm, e, curve } }];
+  },
+  holeLoop(f, R, st) {                              // 局所座標 (dx, dy) の反時計回りの輪郭
+    const seg = st.process.maxSeg_mm, out = [];
+    if (f.shape === "round") { const rho = f.d / 2, N = Math.max(48, Math.ceil((Math.PI * f.d) / seg)); for (let k = 0; k < N; k++) { const t = (TAU * k) / N; out.push([rho * Math.cos(t), rho * Math.sin(t)]); } return out; }
+    if (f.shape === "slot") {
+      const rho = f.w / 2, a = (f.l - f.w) / 2, N = 24;
+      for (let k = 0; k <= N; k++) { const t = -Math.PI / 2 + (Math.PI * k) / N; out.push([a + rho * Math.cos(t), rho * Math.sin(t)]); }
+      for (let k = 0; k <= N; k++) { const t = Math.PI / 2 + (Math.PI * k) / N; out.push([-a + rho * Math.cos(t), rho * Math.sin(t)]); }
+      return out;
+    }
+    const hw = f.w / 2, hh = f.h / 2, cr = Math.min(Math.max(f.cr || 0, 0), hw, hh);
+    if (cr <= 0) return [[hw, -hh], [hw, hh], [-hw, hh], [-hw, -hh]];
+    [[hw - cr, hh - cr, 0], [-hw + cr, hh - cr, 90], [-hw + cr, -hh + cr, 180], [hw - cr, -hh + cr, 270]].forEach(([cx, cy, a0]) => { for (let k = 0; k <= 8; k++) { const t = (a0 + (90 * k) / 8) * D2R; out.push([cx + cr * Math.cos(t), cy + cr * Math.sin(t)]); } });
+    return out;
+  },
+  hole(f, st) {
+    const od = st.geometry.od, R = od / 2, out = [];
+    const nx = Math.max(1, Math.floor(f.nx || 1)), na = Math.max(1, Math.floor(f.na || 1)), pa = f.pa > 0 ? f.pa : 360 / na;
+    const loop = Geometry.holeLoop(f.shape === "slot" && !(f.l > f.w) ? { ...f, shape: "round", d: f.w } : f, R, st);
+    const rot = f.shape === "round" ? 0 : (f.rot || 0) * D2R, cr = Math.cos(rot), sr = Math.sin(rot);
+    for (let j = 0; j < na; j++) for (let i = 0; i < nx; i++) {
+      const cx = f.x + i * f.px, cs = Geometry.degToS(f.aDeg + j * pa, od);
+      const pts = loop.map(([u, v]) => {
+        const dx = u * cr - v * sr, dy = u * sr + v * cr;
+        return [cx + dx, cs + (f.shape === "round" && f.proj === "radial" ? R * Math.asin(Math.max(-1, Math.min(1, dy / R))) : dy)];
+      });
+      out.push({ kind: "hole", label: `${f.shape === "round" ? "丸穴" : f.shape === "slot" ? "長穴" : "角穴"}${nx * na > 1 ? ` (${i + 1},${j + 1})` : ""}`, pts, periodic: false, scrap: f.scrap, clearance: 0, meta: { shape: f.shape, f, cx, cs } });
+    }
+    return out;
+  },
+  buildPaths(st) {
+    const out = [];
+    st.geometry.features.forEach((f, idx) => {
+      if (!f.enabled) return;
+      try {
+        const r = f.type === "miter" ? Geometry.miter(f, st) : f.type === "saddle" ? Geometry.saddle(f, st) : Geometry.hole(f, st);
+        r.forEach((p) => { p.fi = idx; out.push(p); });
+      } catch (e) { issue("error", `加工 #${idx + 1}: ${e.message}`); }
+    });
+    return out;
+  }
+};
+
+/* ====================== motion（機械座標への変換。ここだけが単位変換） ====================== */
+const RoundMotion = { name: "round", zOffset: () => 0 };
+const SquareMotion = { name: "square(予約)", zOffset: () => { throw new Error("角パイプの Z 基準 r(A) は Phase 2 で実装予定です"); } };
+const Motion = {
+  provider: (st) => (st.geometry.type === "square" ? SquareMotion : RoundMotion),
+  toMachine(pt, st) {
+    const od = st.geometry.od, deg = Geometry.sToDeg(pt[1], od);
+    const a = st.motion.a_unit_mode === "mm_equiv" ? pt[1] : deg;                // mm_equiv は予約（弧長mmをそのままA値にする）
+    return { X: pt[0], A: a, Z: Motion.provider(st).zOffset(deg, pt[1]) };
+  }
+};
+
+/* ====================== process（カーフ補正・リード・タブ・切断順） ====================== */
+const Process = {
+  planPath(path, st) {
+    const P = st.process, od = st.geometry.od, C = Math.PI * od, stock = st.geometry.stockLength, periodic = !!path.periodic;
+    let pts = path.pts.map((p) => p.slice()), scrapLeft;
+    if (path.kind === "hole") {
+      if ((areaPoly(pts) < 0) !== (P.holeDir === "cw")) pts.reverse();
+      const a = areaPoly(pts);
+      scrapLeft = path.scrap === "inside" ? a > 0 : a < 0;
+    } else scrapLeft = path.keep === "+x";                // +s方向に進むとき、左＝−X側
+    const nominal = pts.map((p) => p.slice()), toward = P.kerf_mm / 2 - (path.clearance || 0);
+    if (Math.abs(toward) > 1e-9) pts = offsetClosed(pts, scrapLeft ? toward : -toward, periodic ? C : 0);
+    if (path.kind === "hole" && (areaPoly(pts) > 0) !== (areaPoly(nominal) > 0)) { issue("error", `${path.label}: カーフ補正で穴がつぶれます（カーフ ${P.kerf_mm}mm に対して小さすぎます）`); return null; }
+    if (selfIntersects(pts, !periodic)) issue("warn", `${path.label}: カーフ補正後のパスが自己交差しています（形が鋭すぎる／小さすぎる可能性）`);
+    const loop = pts.concat([[pts[0][0], pts[0][1] + (periodic ? C : 0)]]), per = polyLen(loop);
+    const inside = path.kind === "hole" && path.scrap === "inside", inr = path.kind === "hole" ? (2 * Math.abs(areaPoly(pts))) / Math.max(per, 1e-9) : 1e9;
+    let Li = P.leadIn.len_mm, Lo = P.leadOut.len_mm;
+    if (inside) { const cap = Math.max(0.5, 0.45 * inr); Li = Math.min(Li, cap); Lo = Math.min(Lo, cap); }
+    const tabsOn = P.tabs.count > 0 && (path.kind === "cutoff" || path.scrap === "outside");
+    const ts = tabsOn ? tabsSplit(loop, P.tabs.count, P.tabs.width_mm, periodic ? C : 0) : null;
+    if (tabsOn && !ts) issue("warn", `${path.label}: 輪郭が短くタブを付けられません`);
+    const okLead = (arr) => (path.kind === "hole" ? arr.every((q) => pip(q, pts) === inside) : arr.every((q) => q[0] >= -1e-6 && q[0] <= stock + 1e-6));
+    const nrm = (T) => (scrapLeft ? [-T[1], T[0]] : [T[1], -T[0]]);
+    const tooSmall = inside && inr < 0.8, closed = !ts;
+    const pieces = (ts ? ts.kept : [loop]).map((body) => {
+      const P0 = body[0], T0 = vnorm(sub(body[1], body[0]));
+      let pre = [], post = [], ov = [];
+      if (P.leadIn.type !== "none" && !tooSmall) for (const l of [Li, Li / 2, Li / 4]) { if (l < 0.5) break; const c = leadPts("in", P0, T0, nrm(T0), P.leadIn.type, l); if (okLead(c.slice(0, -2))) { pre = c; break; } }
+      if (closed) { const ovMm = path.kind === "cutoff" ? (C * P.overlap_deg) / 360 : P.holeOverlap_mm; if (ovMm > 0) ov = slicePoly(body, 0, Math.min(ovMm, per * 0.2)); }
+      if (P.leadOut.enabled && !tooSmall) {
+        const tail = ov.length > 1 ? ov : body, Q = tail[tail.length - 1], Tq = vnorm(sub(tail[tail.length - 1], tail[tail.length - 2]));
+        for (const l of [Lo, Lo / 2, Lo / 4]) { if (l < 0.5) break; const c = leadPts("out", Q, Tq, nrm(Tq), P.leadIn.type === "none" ? "arc" : P.leadIn.type, l); if (okLead(c.slice(2))) { post = c; break; } }
+      }
+      return { pre, body, ov, post };
+    });
+    pieces.forEach((pc) => {
+      if (P.leadIn.type !== "none" && !pc.pre.length) issue("warn", `${path.label}: リードインを付けられませんでした（${tooSmall ? "輪郭の内側が狭い" : "ストック範囲外／形に干渉"}）`);
+      if (P.leadOut.enabled && !pc.post.length) issue("warn", `${path.label}: リードアウトを付けられませんでした`);
+    });
+    return { kind: path.kind, label: path.label, pieces, nominal, toolpath: loop, gaps: ts ? ts.gaps : [], scrapLeft, periodic, period: C, path };
+  },
+  plan(paths, st) {
+    const items = paths.map((p) => Process.planPath(p, st)).filter(Boolean), C = Math.PI * st.geometry.od;
+    if (st.process.order === "holes_first") {
+      const nn = (arr) => {
+        const rest = arr.slice(), out = []; let cur = [0, 0];
+        const startOf = (it) => { const pc = it.pieces[0]; return (pc.pre.length ? pc.pre[0] : pc.body[0]); };
+        while (rest.length) {
+          let bi = 0, bd = Infinity;
+          rest.forEach((it, i) => { const s = startOf(it), ds = Math.abs(s[1] - cur[1]) % C, d = Math.hypot(s[0] - cur[0], Math.min(ds, C - ds)); if (d < bd) { bd = d; bi = i; } });
+          const it = rest.splice(bi, 1)[0]; out.push(it); cur = startOf(it);
+        }
+        return out;
+      };
+      return [...nn(items.filter((i) => i.kind === "hole")), ...nn(items.filter((i) => i.kind !== "hole"))];
+    }
+    return items;
+  },
+  seq(pc) { return pc.pre.length ? [...pc.pre, ...pc.body.slice(1), ...pc.ov.slice(1), ...pc.post.slice(1)] : [...pc.body, ...pc.ov.slice(1), ...pc.post.slice(1)]; }
+};
+
+/* ====================== gcode（フック付き） ====================== */
+const Hooks = {
+  thc: {
+    line(st, key) { const t = st.thc.templates[key]; if (!t) return []; return [st.thc.emit === "execute" ? t : `; [THC:${st.thc.mode}] ${t}`]; },
+    afterPierce(st) { return st.thc.mode === "off" ? [] : Hooks.thc.line(st, "afterPierce"); },
+    beforeStop(st) { return st.thc.mode === "off" ? [] : Hooks.thc.line(st, "beforeStop"); },
+    corner(st, on) { return st.thc.mode === "corner_hold" ? Hooks.thc.line(st, on ? "cornerHoldOn" : "cornerHoldOff") : []; }
+  },
+  feed: {   // 送り補正フック。G93（逆時間送り）やコーナー減速補正は、ここを差し替える
+    F(ctx) {
+      const m = ctx.st.feed_compensation.mode, F0 = ctx.st.process.feed_mm_min;
+      if (m === "mixed_unit" && ctx.dsMm > 1e-9) { const unit = Math.hypot(ctx.dX, ctx.dA); return F0 * (unit / Math.hypot(ctx.dxMm, ctx.dsMm)); }   // 実験: mm と deg が混在するベクトル速度を表面速度に合わせる
+      return F0;
+    }
+  }
+};
+const GCode = {
+  emit(items, st) {
+    const od = st.geometry.od, C = Math.PI * od, P = st.process, L = [], deg = st.motion.a_unit_mode === "deg";
+    L.push(`; ${VERSION}`,
+      `; geometry=${st.geometry.type} OD_mm=${fmt(od)} wall_mm=${fmt(st.geometry.wall)} stock_mm=${fmt(st.geometry.stockLength)}`,
+      `; kerf_mm=${fmt(P.kerf_mm)} feed_mm_min=${fmt(P.feed_mm_min, 0)} pierce_s=${fmt(P.pierce_s, 2)}`,
+      `; a_unit_mode=${st.motion.a_unit_mode}${deg ? `  (A[deg] = arc_mm / (PI * ${fmt(od)}) * 360 ; 1deg = ${fmt(C / 360, 4)}mm)` : "  (A = arc_mm, reserved)"}`,
+      `; thc_hook=${st.thc.mode} emit=${st.thc.emit}`,
+      `; feed_compensation=${st.feed_compensation.mode} (G93 hook reserved)`,
+      `; lead_in=${P.leadIn.type}:${fmt(P.leadIn.len_mm, 1)}mm lead_out=${P.leadOut.enabled ? "on" : "off"}:${fmt(P.leadOut.len_mm, 1)}mm overlap_deg=${fmt(P.overlap_deg, 1)} tabs=${P.tabs.count}x${fmt(P.tabs.width_mm, 1)}mm`,
+      `; Z: fixed (${Motion.provider(st).name}); A=0 is the top reference of the pipe`,
+      "G21 ; mm", "G90 ; absolute", "G17 G94", P.torchOff, `G0 X${fmt(0)} A${fmt(0)}`);
+    let n = 0, lastF = null;
+    items.forEach((it) => it.pieces.forEach((pc, pi) => {
+      const seq = Process.seq(pc); if (seq.length < 2) return;
+      const k = Math.floor(seq[0][1] / C + 1e-9), shifted = seq.map((p) => [p[0], p[1] - k * C]);
+      const mp = shifted.map((p) => Motion.toMachine(p, st));
+      n++; L.push("", `; --- [${n}] ${it.label}${it.pieces.length > 1 ? ` piece ${pi + 1}/${it.pieces.length}` : ""} | lead-in:${pc.pre.length ? P.leadIn.type : "none"} lead-out:${pc.post.length ? "on" : "off"} ---`);
+      L.push(`G0 X${fmt(mp[0].X)} A${fmt(mp[0].A)}`, P.torchOn, `G4 P${fmt(P.pierce_s, 2)} ; pierce`, ...Hooks.thc.afterPierce(st));
+      const cornerThr = Math.cos((180 - st.thc.cornerAngle_deg) * D2R);
+      for (let i = 1; i < mp.length; i++) {
+        const dX = mp[i].X - mp[i - 1].X, dA = mp[i].A - mp[i - 1].A, dxMm = shifted[i][0] - shifted[i - 1][0], dsMm = shifted[i][1] - shifted[i - 1][1];
+        if (Math.hypot(dX, dA) < 1e-7) continue;
+        if (st.thc.mode === "corner_hold" && i < mp.length - 1) {
+          const t1 = vnorm([dxMm, dsMm]), t2 = vnorm([shifted[i + 1][0] - shifted[i][0], shifted[i + 1][1] - shifted[i][1]]);
+          if (t1[0] * t2[0] + t1[1] * t2[1] < cornerThr) L.push(...Hooks.thc.corner(st, true), "; (corner)", ...Hooks.thc.corner(st, false));
+        }
+        const F = Hooks.feed.F({ st, dX, dA, dxMm, dsMm }), Fs = fmt(F, 0);
+        L.push(`G1 X${fmt(mp[i].X)} A${fmt(mp[i].A)}${Fs !== lastF ? ` F${Fs}` : ""}`); lastF = Fs;
+      }
+      L.push(...Hooks.thc.beforeStop(st), P.torchOff);
+    }));
+    L.push("", "; --- end ---", P.torchOff, `G0 X${fmt(0)} A${fmt(0)}`, "M2 ; program end");
+    return L.join("\n");
+  }
+};
+
+/* ====================== プリフライト ====================== */
+function preflight(st, paths, items) {
+  const g = st.geometry, P = st.process, C = Math.PI * g.od;
+  if (!(g.od > 0)) issue("error", "外径 OD を入力してください");
+  if (!(g.wall > 0) || g.wall >= g.od / 2) issue("error", "肉厚 t は 0 より大きく OD/2 未満にしてください");
+  if (!(P.kerf_mm > 0)) issue("warn", "カーフ幅が 0 以下です（補正なしで出力します）");
+  const cutoffs = items.filter((i) => i.kind === "cutoff"), holes = items.filter((i) => i.kind === "hole");
+  st.geometry.features.forEach((f, idx) => {
+    if (!f.enabled || f.type !== "hole") return;
+    const m = f.shape === "round" ? f.d : f.shape === "slot" ? Math.min(f.l, f.w) : Math.min(f.w, f.h);
+    if (m <= P.kerf_mm) issue("error", `穴 #${idx + 1}: 寸法 ${fmt(m, 2)}mm がカーフ幅 ${P.kerf_mm}mm 以下です`);
+    else if (m < P.minHoleFactor * g.wall) issue("warn", `穴 #${idx + 1}: 最小寸法 ${fmt(m, 2)}mm が 肉厚×${P.minHoleFactor}（${fmt(P.minHoleFactor * g.wall, 2)}mm）未満です（プラズマでは綺麗に開きにくい）`);
+  });
+  const xr = (pts) => [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
+  paths.forEach((p) => { const [a, b] = xr(p.pts); if (a < -1e-6 || b > g.stockLength + 1e-6) issue("warn", `${p.label}: 材料の長さ（0〜${g.stockLength}mm）の外にはみ出します（x=${fmt(a, 1)}〜${fmt(b, 1)}）`); });
+  holes.forEach((h) => cutoffs.forEach((c) => {
+    const hp = h.nominal, cp = c.nominal; let dmin = Infinity;
+    hp.forEach((q) => cp.forEach((r) => { const ds = Math.abs(q[1] - r[1]) % C, d = Math.hypot(q[0] - r[0], Math.min(ds, C - ds)); if (d < dmin) dmin = d; }));
+    const need = Math.max(2 * P.kerf_mm, g.wall);
+    if (dmin < need) issue("warn", `${h.label}: 切断線（${c.label}）まで ${fmt(dmin, 1)}mm しかありません（目安 ${fmt(need, 1)}mm 以上）`);
+  }));
+  if (P.tabs.count > 0) {
+    if (P.tabs.width_mm < Math.max(2 * P.kerf_mm, 2)) issue("warn", `タブ幅 ${P.tabs.width_mm}mm は極小ブリッジです（目安 ${fmt(Math.max(2 * P.kerf_mm, 2), 1)}mm 以上）`);
+    items.forEach((it) => { if (it.gaps.length) { const per = polyLen(it.toolpath); if ((it.gaps.length * P.tabs.width_mm) / per > 0.3) issue("warn", `${it.label}: タブが全周の30%を超えています`); } });
+  }
+  const dup = items.length; if (!dup) issue("info", "加工内容がありません。「＋」から追加してください");
+  if (st.thc.mode !== "off") issue("info", `THC: ${st.thc.mode}（${st.thc.emit === "comment" ? "コメントとして出力。実機検証前" : "実行コードとして出力"}）`);
+  if (st.motion.a_unit_mode === "deg") issue("info", `A軸は deg 出力: 1° = ${fmt(C / 360, 4)}mm（OD ${fmt(g.od, 2)}）`);
+}
+
+/* ====================== compute ====================== */
+let last = null;
+function compute() {
+  issues = [];
+  const paths = Geometry.buildPaths(state), items = Process.plan(paths, state);
+  preflight(state, paths, items);
+  const gcode = GCode.emit(items, state);
+  last = { paths, items, gcode, issues: issues.slice() };
+  return last;
+}
+
+/* ====================== exporters ====================== */
+const Exporters = {
+  wraps(pts, C) { const out = []; for (let k = -2; k <= 2; k++) { const sh = pts.map((p) => [p[0], p[1] + k * C]); if (sh.some((p) => p[1] >= -1e-6 && p[1] <= C + 1e-6)) out.push(sh); } return out; },
+  layers(res, st) {
+    const C = Math.PI * st.geometry.od, nominal = [], tool = [], lead = [];
+    res.items.forEach((it) => {
+      nominal.push({ pts: it.nominal, closed: true, per: it.periodic ? C : 0 });
+      it.pieces.forEach((pc) => { tool.push({ pts: [...pc.body, ...pc.ov.slice(1)], closed: false }); if (pc.pre.length) lead.push({ pts: pc.pre, closed: false }); if (pc.post.length) lead.push({ pts: pc.post, closed: false }); });
+    });
+    return { nominal, tool, lead, C };
+  },
+  svg(res, st) {
+    const g = st.geometry, C = Math.PI * g.od, L = g.stockLength, Y = (s) => fmt(C - s, 3);
+    const poly = (pts, color, w) => `<polyline fill="none" stroke="${color}" stroke-width="${w}" points="${pts.map((p) => `${fmt(p[0])},${Y(p[1])}`).join(" ")}"/>`;
+    const ly = Exporters.layers(res, st), body = [];
+    ly.nominal.forEach((n) => Exporters.wraps(n.pts.concat([n.pts[0].slice()].map((q) => [q[0], q[1] + n.per])), C).forEach((w) => body.push(poly(w, "#3b82f6", 0.3))));
+    ly.tool.forEach((t) => Exporters.wraps(t.pts, C).forEach((w) => body.push(poly(w, "#16a34a", 0.4))));
+    ly.lead.forEach((t) => Exporters.wraps(t.pts, C).forEach((w) => body.push(poly(w, "#c026d3", 0.4))));
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${VERSION}: unrolled pipe OD=${fmt(g.od)} stock=${L} circumference=${fmt(C)} (x=axial mm, y=arc mm; A up) -->\n<svg xmlns="http://www.w3.org/2000/svg" width="${L}mm" height="${fmt(C)}mm" viewBox="0 0 ${L} ${fmt(C)}">\n<rect x="0" y="0" width="${L}" height="${fmt(C)}" fill="none" stroke="#999" stroke-width="0.3"/>\n${body.join("\n")}\n</svg>\n`;
+  },
+  dxf(res, st) {
+    const C = Math.PI * st.geometry.od, out = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
+    const lw = (pts, layer, closed) => { out.push("0", "LWPOLYLINE", "8", layer, "90", String(pts.length), "70", closed ? "1" : "0"); pts.forEach((p) => out.push("10", fmt(p[0], 4), "20", fmt(p[1], 4))); };
+    const ly = Exporters.layers(res, st);
+    ly.nominal.forEach((n) => { if (n.per) Exporters.wraps(n.pts.concat([[n.pts[0][0], n.pts[0][1] + n.per]]), C).forEach((w) => lw(w, "NOMINAL", false)); else lw(n.pts, "NOMINAL", true); });
+    ly.tool.forEach((t) => Exporters.wraps(t.pts, C).forEach((w) => lw(w, "TOOLPATH", false)));
+    ly.lead.forEach((t) => Exporters.wraps(t.pts, C).forEach((w) => lw(w, "LEAD", false)));
+    out.push("0", "ENDSEC", "0", "EOF");
+    return out.join("\n") + "\n";
+  }
+};
+
+/* ====================== UI：静的フィールド ====================== */
+const getPath = (o, p) => p.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
+const setPath = (o, p, v) => { const ks = p.split("."), last_ = ks.pop(); ks.reduce((a, k) => a[k], o)[last_] = v; };
+const STATIC = {
+  secPipe: [
+    ["geometry.type", "形状（Phase 1 は丸のみ）", "sel", [["round", "丸パイプ"], ["square", "角パイプ（予約）"]], { disabledOpts: ["square"] }],
+    ["geometry.od", "外径 OD (mm)", "num"], ["geometry.wall", "肉厚 t (mm)", "num"], ["geometry.stockLength", "材料の長さ (mm)", "num"]
+  ],
+  secProc: [
+    ["process.kerf_mm", "カーフ幅 (mm)", "num"], ["process.feed_mm_min", "送り速度 F (mm/min)", "num"], ["process.pierce_s", "ピアス遅延 (s)", "num"],
+    ["process.leadIn.type", "リードイン方式", "sel", [["arc", "円弧（接線）"], ["line45", "直線45°"], ["line90", "直線直角"], ["none", "なし"]]],
+    ["process.leadIn.len_mm", "リードイン長さ (mm)", "num"],
+    ["process.leadOut.enabled", "リードアウト", "sel", [[true, "ON"], [false, "OFF"]], { bool: true }],
+    ["process.leadOut.len_mm", "リードアウト長さ (mm)", "num"],
+    ["process.overlap_deg", "端面カットの重ね切り (°)", "num"], ["process.holeOverlap_mm", "穴の重ね切り (mm)", "num"],
+    ["process.tabs.count", "タブ（ブリッジ）本数／輪郭", "num"], ["process.tabs.width_mm", "タブ幅 (mm)", "num"],
+    ["process.holeDir", "穴の切断方向", "sel", [["cw", "時計回り"], ["ccw", "反時計回り"]]],
+    ["process.order", "切断順", "sel", [["holes_first", "穴・内部 → 端面/外形（近い順）"], ["as_listed", "リストの順"]]],
+    ["process.minHoleFactor", "最小穴径＝肉厚×", "num"], ["process.maxSeg_mm", "パス分割の最大長 (mm)", "num"]
+  ],
+  secHook: [
+    ["motion.a_unit_mode", "A軸の単位（a_unit_mode）", "sel", [["deg", "deg（既定）"], ["mm_equiv", "mm換算（予約）"]], { disabledOpts: ["mm_equiv"] }],
+    ["thc.mode", "THC（thc_hook）", "sel", [["off", "OFF（既定）"], ["auto", "AUTO"], ["corner_hold", "コーナー保持"]]],
+    ["thc.emit", "THCテンプレートの出力", "sel", [["comment", "コメントのみ（安全）"], ["execute", "実行コードとして出力"]]],
+    ["thc.cornerAngle_deg", "コーナー判定の曲がり角 (°)", "num"],
+    ["thc.templates.afterPierce", "THC: ピアス後", "txt"], ["thc.templates.beforeStop", "THC: 停止前", "txt"],
+    ["thc.templates.cornerHoldOn", "THC: コーナー保持ON", "txt"], ["thc.templates.cornerHoldOff", "THC: コーナー保持OFF", "txt"],
+    ["feed_compensation.mode", "送り補正（feed_compensation）", "sel", [["none", "なし（mm/min基準・既定）"], ["mixed_unit", "混在単位の補正（実験）"], ["g93", "G93 逆時間送り（予約）"]], { disabledOpts: ["g93"] }]
+  ]
+};
+function fieldHtml(path, label, type, opts, opt2) {
+  const id = `f_${path.replace(/\./g, "_")}`, dis = (opt2 && opt2.disabledOpts) || [];
+  if (type === "sel") return `<div><label for="${id}">${label}</label><select id="${id}" data-path="${path}" ${opt2 && opt2.bool ? 'data-bool="1"' : ""}>${opts.map(([v, t]) => `<option value="${v}" ${dis.includes(v) ? "disabled" : ""}>${t}</option>`).join("")}</select></div>`;
+  return `<div><label for="${id}">${label}</label><input id="${id}" data-path="${path}" ${type === "num" ? 'type="number" step="any" inputmode="decimal"' : 'type="text"'} /></div>`;
+}
+function buildStatic() {
+  Object.entries(STATIC).forEach(([id, defs]) => { $(id).innerHTML = defs.map((d) => fieldHtml(d[0], d[1], d[2], d[3], d[4])).join(""); });
+  document.querySelectorAll("[data-path]").forEach((el) => {
+    const f = () => {
+      let v = el.tagName === "SELECT" ? el.value : el.type === "number" ? num(el.value, 0) : el.value;
+      if (el.dataset.bool) v = v === "true";
+      setPath(state, el.dataset.path, v); schedule();
+    };
+    el.addEventListener("input", f); el.addEventListener("change", f);
+  });
+}
+function syncStatic() {
+  document.querySelectorAll("[data-path]").forEach((el) => { const v = getPath(state, el.dataset.path); el.value = typeof v === "boolean" ? String(v) : v; });
+}
+
+/* ====================== UI：加工内容 ====================== */
+const FDEF = {
+  miter: () => [
+    ["x0", "位置 x0 (mm)", "num"], ["ref", "x0 の基準点", "sel", [["center", "中心軸との交点"], ["min", "最短点（端面側）"], ["max", "最長点"]]],
+    ["angle", "角度 (°)", "num"], ["base", "角度の基準", "sel", [["face", "端面基準（0°=直角）"], ["axis", "中心軸基準（90°=直角）"]]],
+    ["dir", "最長点の向き A (°)", "num"], ["keep", "残す側", "sel", [["+x", "+X側を残す"], ["-x", "−X側を残す"]]]
+  ],
+  saddle: (f) => [
+    ["target", "対象", "sel", [["branch", "枝管の端を切る（フィッシュマウス）"], ["main", "主管に取付穴を開ける"]]],
+    ["partnerOD", f.target === "branch" ? "主管の外径 (mm)" : "枝管の外径 (mm)", "num"], ["angle", "交差角度 (°)（90=直角）", "num"], ["offset", "芯ズレオフセット (mm)", "num"],
+    ["x0", f.target === "branch" ? "先端（最も突き出る点）の位置 x0 (mm)" : "枝管の軸が主管軸と交わる位置 x0 (mm)", "num"],
+    ["aDeg", f.target === "branch" ? "展開の向き A (°)" : "取付穴の角度 A (°)", "num"]
+  ].concat(f.target === "main" ? [["clearance", "隙間（溶接ギャップ）(mm)", "num"]] : []),
+  hole: (f) => [
+    ["shape", "形", "sel", [["round", "丸穴"], ["slot", "長穴"], ["rect", "角穴"]]],
+    ["x", "軸方向位置 x (mm)", "num"], ["aDeg", "角度 A (°)", "num"]
+  ].concat(f.shape === "round" ? [["d", "穴径 (mm)", "num"], ["proj", "丸穴の投影", "sel", [["radial", "半径方向に投影（実形）"], ["unrolled", "展開図上の円"]]]]
+    : f.shape === "slot" ? [["l", "全長 (mm)", "num"], ["w", "幅 (mm)", "num"], ["rot", "展開図上の回転 (°)（0=軸方向）", "num"]]
+    : [["w", "幅（軸方向）(mm)", "num"], ["h", "高さ（円周方向）(mm)", "num"], ["cr", "角R (mm)", "num"], ["rot", "展開図上の回転 (°)", "num"]]
+  ).concat([["scrap", "不要な側", "sel", [["inside", "内側（穴）"], ["outside", "外側（内側が製品）"]]],
+    ["nx", "軸方向の数", "num"], ["px", "軸方向ピッチ (mm)", "num"], ["na", "円周方向の数", "num"], ["pa", "円周ピッチ (°) 0=等分割", "num"]])
+};
+const FTITLE = { miter: "マイターカット", saddle: "交差カット", hole: "穴あけ" };
+function renderFeatures() {
+  const box = $("features");
+  box.innerHTML = state.geometry.features.map((f, i) => `<div class="feat ${f.enabled ? "" : "off"}" data-i="${i}">
+    <div class="fh"><input type="checkbox" data-en="${i}" ${f.enabled ? "checked" : ""} /><span>#${i + 1} ${FTITLE[f.type]}</span><button class="sec" data-dup="${i}">複製</button><button class="del" data-del="${i}">削除</button></div>
+    <div class="grid">${FDEF[f.type](f).map(([k, lab, t, o]) => `<div><label>${lab}</label>${t === "sel" ? `<select data-fi="${i}" data-k="${k}">${o.map(([v, tx]) => `<option value="${v}" ${String(f[k]) === String(v) ? "selected" : ""}>${tx}</option>`).join("")}</select>` : `<input data-fi="${i}" data-k="${k}" type="number" step="any" inputmode="decimal" value="${f[k]}" />`}</div>`).join("")}</div></div>`).join("");
+  box.querySelectorAll("[data-fi]").forEach((el) => {
+    const f = () => {
+      const i = Number(el.dataset.fi), k = el.dataset.k, ft = state.geometry.features[i];
+      ft[k] = el.tagName === "SELECT" ? el.value : num(el.value, 0);
+      if (el.tagName === "SELECT" && ["shape", "target"].includes(k)) renderFeatures();
+      schedule();
+    };
+    el.addEventListener("input", f); el.addEventListener("change", f);
+  });
+  box.querySelectorAll("[data-en]").forEach((el) => el.addEventListener("change", () => { state.geometry.features[Number(el.dataset.en)].enabled = el.checked; renderFeatures(); schedule(); }));
+  box.querySelectorAll("[data-del]").forEach((el) => el.addEventListener("click", () => { state.geometry.features.splice(Number(el.dataset.del), 1); renderFeatures(); schedule(); }));
+  box.querySelectorAll("[data-dup]").forEach((el) => el.addEventListener("click", () => { const i = Number(el.dataset.dup); state.geometry.features.splice(i + 1, 0, clone(state.geometry.features[i])); renderFeatures(); schedule(); }));
+}
+["Miter", "Saddle", "Hole"].forEach(() => {});
+$("addMiter").addEventListener("click", () => { state.geometry.features.push(FEATURE_DEFAULTS.miter()); renderFeatures(); schedule(); });
+$("addSaddle").addEventListener("click", () => { state.geometry.features.push(FEATURE_DEFAULTS.saddle()); renderFeatures(); schedule(); });
+$("addHole").addEventListener("click", () => { state.geometry.features.push(FEATURE_DEFAULTS.hole()); renderFeatures(); schedule(); });
+
+/* ====================== 描画：2D展開図 ====================== */
+function draw2D(res) {
+  const cv = $("cv2d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, g = state.geometry, C = Math.PI * g.od;
+  ctx.clearRect(0, 0, W, H);
+  let xMin = 0, xMax = g.stockLength;
+  res.items.forEach((it) => it.pieces.forEach((pc) => Process.seq(pc).forEach((p) => { xMin = Math.min(xMin, p[0]); xMax = Math.max(xMax, p[0]); })));
+  const padL = 56, padB = 30, padT = 12, padR = 12, k = Math.min((W - padL - padR) / (xMax - xMin), (H - padT - padB) / C);
+  const X = (x) => padL + (x - xMin) * k, Y = (s) => H - padB - s * k;
+  ctx.fillStyle = "#0b1220"; ctx.fillRect(X(0), Y(C), g.stockLength * k, C * k);
+  ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.strokeRect(X(0), Y(C), g.stockLength * k, C * k);
+  ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.textAlign = "right";
+  const yDeg = state.view.yAxis === "deg";
+  (yDeg ? [0, 90, 180, 270, 360] : [0, 0.25, 0.5, 0.75, 1].map((r) => r * C)).forEach((v) => { const s = yDeg ? Geometry.degToS(v, g.od) : v; ctx.fillText(yDeg ? `${v}°` : fmt(v, 0), padL - 6, Y(s) + 4); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(xMin), Y(s)); ctx.lineTo(X(xMax), Y(s)); ctx.stroke(); });
+  ctx.textAlign = "center";
+  for (let x = Math.ceil(xMin / 50) * 50; x <= xMax; x += 50) { ctx.fillText(String(x), X(x), H - 10); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(x), Y(C)); ctx.stroke(); }
+  ctx.save(); ctx.beginPath(); ctx.rect(padL, Y(C), W - padL - padR, C * k); ctx.clip();
+  const stroke = (pts, color, w, dash) => Exporters.wraps(pts, C).forEach((wp) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); wp.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.stroke(); ctx.setLineDash([]); });
+  if (state.view.nominal) res.items.forEach((it) => stroke(it.nominal.concat([[it.nominal[0][0], it.nominal[0][1] + (it.periodic ? C : 0)]]), "#3b82f6", 1.2));
+  let cur = [0, 0], idx = 0;
+  const start = (pc) => (pc.pre.length ? pc.pre[0] : pc.body[0]);
+  res.items.forEach((it) => it.pieces.forEach((pc) => {
+    const s0 = start(pc), s1 = [s0[0], s0[1]];
+    stroke([cur, s1], "#ef4444", 1, [4, 4]);
+    stroke([...pc.body, ...pc.ov.slice(1)], "#22c55e", 2);
+    if (pc.pre.length) stroke(pc.pre, "#e879f9", 2.2);
+    if (pc.post.length) stroke(pc.post, "#e879f9", 2.2);
+    cur = Process.seq(pc).slice(-1)[0].slice();
+  }));
+  res.items.forEach((it) => it.gaps.forEach((gp) => stroke(gp, "#f97316", 4)));
+  res.items.forEach((it) => it.pieces.forEach((pc) => {
+    const s0 = start(pc); idx++;
+    Exporters.wraps([s0], C).forEach((wp) => { ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(wp[0][0]), Y(wp[0][1]), 5, 0, TAU); ctx.stroke(); ctx.fillStyle = "#facc15"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left"; ctx.fillText(String(idx), X(wp[0][0]) + 7, Y(wp[0][1]) - 6); });
+  }));
+  ctx.restore();
+}
+
+/* ====================== 描画：簡易3D ====================== */
+const view3 = { yaw: -0.7, pitch: 0.55 };
+function saddleStub(sad, st) {
+  const od = st.geometry.od, branch = sad.target === "branch", rb = (branch ? od : sad.partnerOD) / 2, Rm = (branch ? sad.partnerOD : od) / 2;
+  const curve = Geometry.saddleCurve(rb, Rm, sad.angle, sad.offset, 96, 0);
+  return curve ? { rb, Rm, curve, g: sad.angle * D2R, e: sad.offset } : null;
+}
+function buildScene(res) {
+  const g = state.geometry, R = g.od / 2, L = g.stockLength, pipes = [], curves = [];
+  const feats = g.features.filter((f) => f.enabled), sb = feats.find((f) => f.type === "saddle" && f.target === "branch");
+  if (sb) {
+    const s = saddleStub(sb, state);
+    if (s) { pipes.push({ kind: "x", R: s.Rm, x0: -s.Rm * 1.8, x1: s.Rm * 1.8 }); pipes.push({ kind: "dir", ...s, len: 90, dx: 0, rotA: 0 }); curves.push({ pts: s.curve.map((c) => [c.X, c.Y, c.Z]), color: "#f87171" }); }
+    return { pipes, curves };
+  }
+  pipes.push({ kind: "x", R, x0: 0, x1: L });
+  res.paths.forEach((p) => {
+    if (p.kind === "hole" && p.meta && p.meta.curve) return;
+    const pts = p.pts.concat(p.periodic ? [[p.pts[0][0], p.pts[0][1] + Math.PI * g.od]] : [p.pts[0]]);
+    curves.push({ pts: pts.map(([x, s]) => { const f = s / R; return [x, R * Math.sin(f), R * Math.cos(f)]; }), color: "#f87171" });
+  });
+  feats.filter((f) => f.type === "saddle" && f.target === "main").forEach((f) => {
+    const s = saddleStub(f, state); if (!s) return;
+    const a = f.aDeg * D2R, rot = ([X, Y, Z]) => [X + f.x0, Y * Math.cos(a) + Z * Math.sin(a), -Y * Math.sin(a) + Z * Math.cos(a)];
+    curves.push({ pts: s.curve.map((c) => rot([c.X, c.Y, c.Z])), color: "#f87171" });
+    pipes.push({ kind: "dir", ...s, len: 70, dx: f.x0, rotA: a });
+  });
+  return { pipes, curves };
+}
+function draw3D(res) {
+  const cv = $("cv3d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
+  const sc = buildScene(res), cy = Math.cos(view3.yaw), sy = Math.sin(view3.yaw), cp = Math.cos(view3.pitch), sp = Math.sin(view3.pitch);
+  const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy, z2 = y1 * sp + Z * cp; return [x1, z2]; };
+  const lines = [];     // [pts3d[], color, width]
+  sc.pipes.forEach((p) => {
+    if (p.kind === "x") {
+      const n = 18; for (let a = 0; a < 16; a++) { const t = (TAU * a) / 16; lines.push([[[p.x0, p.R * Math.sin(t), p.R * Math.cos(t)], [p.x1, p.R * Math.sin(t), p.R * Math.cos(t)]], "#475569", 1]); }
+      const steps = Math.max(2, Math.min(14, Math.round((p.x1 - p.x0) / 30)));
+      for (let k = 0; k <= steps; k++) { const x = p.x0 + ((p.x1 - p.x0) * k) / steps, ring = []; for (let a = 0; a <= 36; a++) { const t = (TAU * a) / 36; ring.push([x, p.R * Math.sin(t), p.R * Math.cos(t)]); } lines.push([ring, "#64748b", 1]); }
+    } else {
+      const sg = Math.sin(p.g), cg = Math.cos(p.g), d = [cg, 0, sg], n1 = [-sg, 0, cg], n2 = [0, 1, 0], A0 = [0, p.e, 0];
+      const tf = ([X, Y, Z]) => { const a = p.rotA, Xs = X + p.dx; return [Xs, Y * Math.cos(a) + Z * Math.sin(a), -Y * Math.sin(a) + Z * Math.cos(a)]; };
+      const uMax = Math.max(...p.curve.map((c) => c.u)) + p.len;
+      p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[tf([c.X, c.Y, c.Z]), tf([c.X + d[0] * p.len, c.Y + d[1] * p.len, c.Z + d[2] * p.len])], "#7c8aa5", 1]); });
+      [0.4, 0.7, 1].forEach((r) => { const u = Math.min(...p.curve.map((c) => c.u)) + (uMax - Math.min(...p.curve.map((c) => c.u))) * r, ring = []; for (let a = 0; a <= 36; a++) { const t = (TAU * a) / 36; ring.push(tf([A0[0] + u * d[0] + p.rb * (Math.cos(t) * n1[0] + Math.sin(t) * n2[0]), A0[1] + u * d[1] + p.rb * (Math.cos(t) * n1[1] + Math.sin(t) * n2[1]), A0[2] + u * d[2] + p.rb * (Math.cos(t) * n1[2] + Math.sin(t) * n2[2])])); } lines.push([ring, "#7c8aa5", 1]); });
+    }
+  });
+  sc.curves.forEach((c) => lines.push([c.pts, c.color, 2.4]));
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  lines.forEach((l) => l[0].forEach((q) => { const [a, b] = proj(q); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }));
+  if (!(x1 > x0)) return;
+  const k = Math.min((W - 40) / (x1 - x0 || 1), (H - 40) / (y1 - y0 || 1));
+  const P = (q) => { const [a, b] = proj(q); return [20 + (W - 40) / 2 + (a - (x0 + x1) / 2) * k, 20 + (H - 40) / 2 - (b - (y0 + y1) / 2) * k]; };
+  lines.forEach(([pts, color, w]) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, i) => { const [a, b] = P(q); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke(); });
+  ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.fillText("X→軸方向 / Z↑ A=0（パイプ上面）", 10, H - 8);
+}
+(function bind3D() {
+  const cv = $("cv3d"); let drag = null;
+  cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, yaw: view3.yaw, pitch: view3.pitch }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", (e) => { if (!drag) return; view3.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; view3.pitch = Math.max(-1.5, Math.min(1.5, drag.pitch + (e.clientY - drag.y) * 0.01)); if (last) draw3D(last); });
+  cv.addEventListener("pointerup", () => { drag = null; });
+  [["v3Iso", -0.7, 0.55], ["v3Top", 0, 1.5], ["v3Side", 0, 0], ["v3End", -1.5708, 0]].forEach(([id, y, p]) => $(id).addEventListener("click", () => { view3.yaw = y; view3.pitch = p; if (last) draw3D(last); }));
+})();
+
+/* ====================== 再計算・描画 ====================== */
+let timer = 0;
+function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 120); }
+function refresh() {
+  const res = compute();
+  $("gcode").value = res.gcode;
+  const list = res.issues.slice().sort((a, b) => ({ error: 0, warn: 1, info: 2 }[a.level] - { error: 0, warn: 1, info: 2 }[b.level]));
+  const errs = list.filter((i) => i.level === "error").length;
+  $("preflight").innerHTML = (errs ? "" : '<div class="pf ok">✅ 致命的なエラーはありません（警告は確認してください）</div>') + list.map((i) => `<div class="pf ${i.level}">${{ error: "⛔", warn: "⚠️", info: "ℹ️" }[i.level]} ${esc(i.msg)}</div>`).join("");
+  draw2D(res); draw3D(res);
+  $("yAxisBtn").textContent = `縦軸: ${state.view.yAxis === "deg" ? "角度 A °" : "弧長 mm"}`;
+  $("nomBtn").textContent = `元の形（青）: ${state.view.nominal ? "表示" : "非表示"}`;
+}
+$("yAxisBtn").addEventListener("click", () => { state.view.yAxis = state.view.yAxis === "deg" ? "mm" : "deg"; refresh(); });
+$("nomBtn").addEventListener("click", () => { state.view.nominal = !state.view.nominal; refresh(); });
+$("genBtn").addEventListener("click", refresh);
+
+/* ====================== 出力・保存 ====================== */
+function download(name, text, mime) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: mime || "application/octet-stream" })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+const outName = () => ($("outName").value.trim() || "snappipe").replace(/\.(gcode|nc|txt|svg|dxf)$/i, "").replace(/[\\/:*?"<>|\s]+/g, "_");
+$("copyBtn").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("gcode").value); $("outMsg").textContent = "✅ コピーしました"; } catch (_) { $("outMsg").textContent = "⚠️ コピーできませんでした。手動で選択してください"; } });
+$("saveGcBtn").addEventListener("click", () => { refresh(); download(`${outName()}.gcode`, $("gcode").value); $("outMsg").textContent = `✅ ${outName()}.gcode を保存しました`; });
+$("svgBtn").addEventListener("click", () => { refresh(); download(`${outName()}.svg`, Exporters.svg(last, state), "image/svg+xml"); $("outMsg").textContent = `✅ ${outName()}.svg を書き出しました（展開図・検証用）`; });
+$("dxfBtn").addEventListener("click", () => { refresh(); download(`${outName()}.dxf`, Exporters.dxf(last, state), "application/dxf"); $("outMsg").textContent = `✅ ${outName()}.dxf を書き出しました（展開図・検証用 / mm）`; });
+
+/* ====================== プリセット（localStorage） ====================== */
+const PKEY = "snappipe.presets.v1";
+const presets = () => { try { return JSON.parse(localStorage.getItem(PKEY) || "{}"); } catch (_) { return {}; } };
+function renderPresets() { const p = presets(); $("preList").innerHTML = Object.keys(p).map((k) => `<option>${esc(k)}</option>`).join("") || '<option value="">（なし）</option>'; }
+function setState(s) { state = Object.assign(defaultState(), clone(s)); ["geometry", "process", "motion", "thc", "feed_compensation", "view"].forEach((k) => { state[k] = Object.assign(defaultState()[k], clone(s[k] || {})); }); syncStatic(); renderFeatures(); refresh(); }
+$("preSave").addEventListener("click", () => { const n = $("preName").value.trim(); if (!n) { $("preMsg").textContent = "⚠️ プリセット名を入力してください"; return; } try { const p = presets(); p[n] = clone(state); localStorage.setItem(PKEY, JSON.stringify(p)); renderPresets(); $("preList").value = n; $("preMsg").textContent = `✅ 「${n}」を保存しました`; } catch (e) { $("preMsg").textContent = "⚠️ 保存できませんでした（ブラウザの保存領域）"; } });
+$("preLoad").addEventListener("click", () => { const p = presets(), n = $("preList").value; if (!p[n]) { $("preMsg").textContent = "⚠️ 読み込むプリセットがありません"; return; } setState(p[n]); $("preName").value = n; $("preMsg").textContent = `✅ 「${n}」を読み込みました`; });
+$("preDel").addEventListener("click", () => { const p = presets(), n = $("preList").value; if (!p[n]) return; delete p[n]; localStorage.setItem(PKEY, JSON.stringify(p)); renderPresets(); $("preMsg").textContent = `🗑 「${n}」を削除しました`; });
+
+/* ====================== 起動 ====================== */
+buildStatic(); syncStatic(); renderPresets(); renderFeatures(); refresh();
+window.SnapPipe = { get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, FEATURE_DEFAULTS, get last() { return last; }, fmt };
+})();
+</script>
+</body>
+</html>
