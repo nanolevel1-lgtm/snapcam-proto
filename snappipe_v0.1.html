@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapPipe Phase 1 MVP v0.3</title>
+<title>SnapPipe Phase 1 MVP v0.3.1</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--border:#334155}
 *{box-sizing:border-box}
@@ -34,13 +34,14 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <body>
 <div class="wrap">
   <div class="card">
-    <h1>SnapPipe <small>Phase 1 MVP v0.3 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
+    <h1>SnapPipe <small>Phase 1 MVP v0.3.1 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
     <div class="muted">内部計算はすべて mm（展開図：X=軸方向 / Y=円周方向の弧長）。Gコードの A 軸は <b>deg</b>（A = 弧長 ÷ (π×OD) × 360）で出力します。実機未検証です。必ず空運転（トーチOFF）で確認してから使ってください。</div>
   </div>
 
   <div class="card">
     <h2>1. パイプ・材料</h2>
     <div class="grid" id="secPipe"></div>
+    <div class="row"><button class="sec" id="resetPipe">パイプ寸法を標準（単管 48.6×2.4・L500・丸）に戻す</button></div>
   </div>
 
   <div class="card">
@@ -68,9 +69,9 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
       <button class="sec" id="yAxisBtn">縦軸: 弧長 mm</button>
       <button class="sec" id="nomBtn">元の形（青）: 表示</button>
     </div>
-    <label style="margin-top:8px">2D展開図（横＝軸方向 X mm ／ 縦＝円周方向。緑=切断パス、紫=リードイン/アウト、橙=タブ、赤点線=早送り、○=ピアス、数字=切断順）</label>
+    <label style="margin-top:8px">2D展開図（横＝軸方向 X mm ／ 縦＝円周方向）　緑=切断パス ／ 橙=本命タグ(ヒンジ)・タブ ／ 水色=仮タグ ／ 紫=リードイン・アウト（2Dのみ）／ 赤点線=早送り（2Dのみ）／ 青=元の形 ／ ○=ピアス ／ 数字=切断順</label>
     <canvas id="cv2d" width="900" height="520"></canvas>
-    <label style="margin-top:10px">簡易3D（ドラッグで回転。赤=切断線）</label>
+    <label style="margin-top:10px">簡易3D（ドラッグで回転）　緑=切断線 ／ 橙=本命タグ(ヒンジ)・タブ ／ 水色=仮タグ　※エビ管は曲げ角を累積した折れ曲がり表示</label>
     <canvas id="cv3d" width="900" height="440"></canvas>
     <div class="row"><button class="sec" id="v3Iso">斜め</button><button class="sec" id="v3Top">真上</button><button class="sec" id="v3Side">真横</button><button class="sec" id="v3End">軸方向から</button></div>
   </div>
@@ -109,7 +110,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <script>
 (function () {
 "use strict";
-const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.3 (Phase 1 MVP + Undo / square pipe / mixed-section mock / ebi-kan pie-cut with tags)";
+const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.3.1 (Phase 1 MVP + Undo / square pipe / mixed-section mock / ebi-kan pie-cut with tags)";
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
@@ -120,7 +121,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function defaultState() {
   return {
     app: "SnapPipe", schema: 1,
-    geometry: { type: "round", od: 60.5, w: 50, h: 50, rc: 6, wall: 3.2, stockLength: 300, features: [] },
+    geometry: { type: "round", od: 48.6, w: 50, h: 50, rc: 6, wall: 2.4, stockLength: 500, features: [] },   // 単管パイプ標準 48.6×2.4 / L500
     process: {
       kerf_mm: 1.5, feed_mm_min: 1800, pierce_s: 0.5,
       leadIn: { type: "arc", len_mm: 5 }, leadOut: { enabled: true, len_mm: 5 },
@@ -248,7 +249,7 @@ function tagsSplit(loop, tags, sec, period) {
     const a = (((t.c + t.w / 2) % L) + L) % L, span = n === 1 ? L - t.w : ((((nx.c - nx.w / 2) - (t.c + t.w / 2)) % L) + L) % L, pc = sliceCyclic(loop, a, a + span, period);
     if (pc.length > 1) { kept.push(pc); before.push(t); }
   });
-  return { kept, gaps, before, n };
+  return { kept, gaps, before, n, kinds: tg.map((t) => t.kind) };
 }
 
 /* ====================== 断面（丸／角）：展開座標 s は断面周上の弧長 ====================== */
@@ -387,7 +388,8 @@ const Geometry = {
       for (let k = 0; k < N; k++) { const s = sBase + (P * k) / N; pts.push([c.xc + c.A * Math.cos(s / R - phi), s]); }
       const wedge = f.style === "pie" && f.kerfPos === "wedge";
       return { kind: "cutoff", label: `${f.style === "pie" ? "パイ" : "エビ"} #${c.jt.index + 1}${c.side === "M" ? "" : c.side} α${fmt(c.jt.alphaDeg, 2)}°`, pts, periodic: true,
-        keep: wedge ? (c.side === "L" ? "-x" : "+x") : "+x", noOffset: !wedge, noLead: true, kerf: f.kerf > 0 ? f.kerf : undefined, overlap_deg: f.overlapDeg >= 0 ? f.overlapDeg : undefined,
+        keep: f.style === "pie" ? (c.side === "L" ? "-x" : "+x") : "+x", noOffset: !wedge, noLead: true,
+        wedgeLead: f.style === "pie" ? { A: Math.abs(c.A), phiH: c.jt.phaseDeg * D2R, R } : undefined, startPhaseDeg: f.style === "pie" ? c.jt.phaseDeg + 180 : undefined, kerf: f.kerf > 0 ? f.kerf : undefined, overlap_deg: f.overlapDeg >= 0 ? f.overlapDeg : undefined,
         tags: c.jt.tags || (tn ? defTags : undefined), ord: i, meta: { joint: c.jt, side: c.side, A: c.A, xc: c.xc } };
     });
   },
@@ -442,6 +444,39 @@ const Motion = {
   }
 };
 
+/* ====================== パイカットのリードイン/アウト（捨てるV字側へ） ====================== */
+// 点Ptで接線Tに接続するフック。Ns=捨てる側の法線、Lx=V字側への張り出し、a=進行方向の張り出し（タグ直後は小さくしてタグを削らない）
+function hookLead(kind, Pt, T, Ns, type, Lx, a) {
+  const sg = kind === "in" ? -1 : 1;
+  if (type === "arc") {                                           // a=Lx なら真円の1/4円弧、a<Lx なら楕円の1/4弧
+    const pts = [];
+    for (let k = 0; k <= 10; k++) {
+      const th = kind === "in" ? (Math.PI / 2) * (1 - k / 10) : (Math.PI / 2) * (k / 10), al = a * Math.sin(th), cx = Lx * (1 - Math.cos(th));
+      pts.push([Pt[0] + sg * T[0] * al + Ns[0] * cx, Pt[1] + sg * T[1] * al + Ns[1] * cx]);
+    }
+    return pts;
+  }
+  const ang = type === "line45" ? Math.PI / 4 : Math.PI / 2, al = Math.min(a, Lx * Math.cos(ang)), cx = Lx * Math.sin(ang);
+  const E = [Pt[0] + sg * T[0] * al + Ns[0] * cx, Pt[1] + sg * T[1] * al + Ns[1] * cx];
+  return kind === "in" ? [E, Pt] : [Pt, E];
+}
+// V字の隙間 g(s)=2A(1−cos(s/R−φh))（φh=ヒンジ側）から、使える長さを決める。足りなければ短縮、1mm未満なら省略
+function wedgeLeads(wl, body, nrm, P, tagged, stock) {
+  const gAt = (s) => 2 * wl.A * (1 - Math.cos(s / wl.R - wl.phiH)), margin = wl.kerf + 3, aSafe = wl.kerf / 2 + 0.4;
+  const sA = body[0][1], sB = body[body.length - 1][1], T0 = vnorm(sub(body[1], body[0])), Tq = vnorm(sub(body[body.length - 1], body[body.length - 2]));
+  let pre = [], post = [], note = "";
+  const inStock = (pts) => pts.every((q) => q[0] >= -1e-6 && q[0] <= stock + 1e-6);
+  if (P.leadIn.type !== "none") {
+    const Li = P.leadIn.len_mm, Lx = Math.min(Li, Math.min(gAt(sA), gAt(sA - Li)) - margin);
+    if (Lx >= 1) { const c = hookLead("in", body[0], T0, nrm(T0), P.leadIn.type, Lx, tagged ? Math.min(Lx, aSafe) : Lx); if (inStock(c)) { pre = c; if (Lx < Li - 1e-6) note = "短縮"; } else note = "省略"; } else note = "省略";
+  }
+  if (P.leadOut.enabled) {
+    const Lo = P.leadOut.len_mm, Lx = Math.min(Lo, Math.min(gAt(sB), gAt(sB + Lo)) - margin);
+    if (Lx >= 1) { const c = hookLead("out", body[body.length - 1], Tq, nrm(Tq), P.leadIn.type === "none" ? "arc" : P.leadIn.type, Lx, tagged ? Math.min(Lx, aSafe) : Lx); if (inStock(c)) { post = c; if (Lx < Lo - 1e-6 && !note) note = "短縮"; } else note = "省略"; } else note = "省略";
+  }
+  return { pre, post, note };
+}
+
 /* ====================== process（カーフ補正・リード・タブ・切断順） ====================== */
 const Process = {
   planPath(path, st) {
@@ -452,7 +487,7 @@ const Process = {
       const a = areaPoly(pts);
       scrapLeft = path.scrap === "inside" ? a > 0 : a < 0;
     } else scrapLeft = path.keep === "+x";                // +s方向に進むとき、左＝−X側
-    const nominal = pts.map((p) => p.slice()), toward = path.noOffset ? 0 : (path.kerf > 0 ? path.kerf : P.kerf_mm) / 2 - (path.clearance || 0);
+    const nominal = pts.map((p) => p.slice()), kerfV = path.kerf > 0 ? path.kerf : P.kerf_mm, toward = path.noOffset ? 0 : kerfV / 2 - (path.clearance || 0);
     if (Math.abs(toward) > 1e-9) pts = offsetClosed(pts, scrapLeft ? toward : -toward, periodic ? C : 0);
     if (path.kind === "hole" && (areaPoly(pts) > 0) !== (areaPoly(nominal) > 0)) { issue("error", `${path.label}: カーフ補正で穴がつぶれます（カーフ ${P.kerf_mm}mm に対して小さすぎます）`); return null; }
     if (selfIntersects(pts, !periodic)) issue("warn", `${path.label}: カーフ補正後のパスが自己交差しています（形が鋭すぎる／小さすぎる可能性）`);
@@ -467,7 +502,8 @@ const Process = {
     const okLead = (arr) => (path.kind === "hole" ? arr.every((q) => pip(q, pts) === inside) : arr.every((q) => q[0] >= -1e-6 && q[0] <= stock + 1e-6));
     const nrm = (T) => (scrapLeft ? [-T[1], T[0]] : [T[1], -T[0]]);
     const tooSmall = inside && inr < 0.8, closed = !ts;
-    const pieces = (ts ? ts.kept : [loop]).map((body, bi) => {
+    const wedgeNotes = [];
+    let pieces = (ts ? ts.kept : [loop]).map((body, bi) => {
       const P0 = body[0], T0 = vnorm(sub(body[1], body[0]));
       let pre = [], post = [], ov = [];
       if (P.leadIn.type !== "none" && !tooSmall && !path.noLead) for (const l of [Li, Li / 2, Li / 4]) { if (l < 0.5) break; const c = leadPts("in", P0, T0, nrm(T0), P.leadIn.type, l); if (okLead(c.slice(0, -2))) { pre = c; break; } }
@@ -476,13 +512,19 @@ const Process = {
         const tail = ov.length > 1 ? ov : body, Q = tail[tail.length - 1], Tq = vnorm(sub(tail[tail.length - 1], tail[tail.length - 2]));
         for (const l of [Lo, Lo / 2, Lo / 4]) { if (l < 0.5) break; const c = leadPts("out", Q, Tq, nrm(Tq), P.leadIn.type === "none" ? "arc" : P.leadIn.type, l); if (okLead(c.slice(2))) { post = c; break; } }
       }
+      if (path.wedgeLead) { const r = wedgeLeads({ ...path.wedgeLead, kerf: kerfV }, body, nrm, P, !!ts, stock); pre = r.pre; post = r.post; if (r.note) wedgeNotes.push(r.note); }
       return { pre, body, ov, post, tag: ts && ts.before ? ts.before[bi] : null };
     });
     pieces.forEach((pc) => {
       if (P.leadIn.type !== "none" && !path.noLead && !pc.pre.length) issue("warn", `${path.label}: リードインを付けられませんでした（${tooSmall ? "輪郭の内側が狭い" : "ストック範囲外／形に干渉"}）`);
       if (P.leadOut.enabled && !path.noLead && !pc.post.length) issue("warn", `${path.label}: リードアウトを付けられませんでした`);
     });
-    return { kind: path.kind, label: path.label, pieces, nominal, toolpath: loop, gaps: ts ? ts.gaps : [], scrapLeft, periodic, period: C, path };
+    if (wedgeNotes.length) issue("info", `${path.label}: V字が狭い／タグ直後のため、リードイン・アウトを ${wedgeNotes.length} 箇所で短縮・省略しました`);
+    if (ts && path.startPhaseDeg !== undefined && pieces.length > 1) {        // V字の開きが最も大きい位置（ヒンジの反対側）を含む区間から切り始める
+      const sc_ = Section.of(st.geometry), dist = pieces.map((pc) => { const a = sc_.phi(pc.body[0][1]) / D2R, b = sc_.phi(pc.body[pc.body.length - 1][1]) / D2R, rel = ((((path.startPhaseDeg - a) % 360) + 360) % 360); return rel <= b - a ? 0 : Math.min(rel - (b - a), 360 - rel); });
+      const bi = dist.indexOf(Math.min(...dist)); pieces = pieces.slice(bi).concat(pieces.slice(0, bi));
+    }
+    return { kind: path.kind, label: path.label, pieces, nominal, toolpath: loop, gaps: ts ? ts.gaps : [], gapKinds: ts && ts.kinds ? ts.kinds : [], scrapLeft, periodic, period: C, path };
   },
   plan(paths, st) {
     const items = paths.map((p) => Process.planPath(p, st)).filter(Boolean), C = Section.of(st.geometry).P;
@@ -800,7 +842,7 @@ function draw2D(res) {
     if (pc.post.length) stroke(pc.post, "#e879f9", 2.2);
     cur = Process.seq(pc).slice(-1)[0].slice();
   }));
-  res.items.forEach((it) => it.gaps.forEach((gp) => stroke(gp, "#f97316", 4)));
+  res.items.forEach((it) => it.gaps.forEach((gp, i) => stroke(gp, (it.gapKinds || [])[i] === "temp" ? COL.temp : COL.main, 5)));   // 本命タグ/タブ=橙、仮タグ=水色
   res.items.forEach((it) => it.pieces.forEach((pc) => {
     const s0 = start(pc); idx++;
     Exporters.wraps([s0], C).forEach((wp) => { ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(wp[0][0]), Y(wp[0][1]), 5, 0, TAU); ctx.stroke(); ctx.fillStyle = "#facc15"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left"; ctx.fillText(String(idx), X(wp[0][0]) + 7, Y(wp[0][1]) - 6); });
@@ -810,13 +852,20 @@ function draw2D(res) {
 
 /* ====================== 描画：簡易3D ====================== */
 const view3 = { yaw: -0.7, pitch: 0.55 };
-const workCurve = (p, sec) => { const pts = p.pts.concat([p.periodic ? [p.pts[0][0], p.pts[0][1] + sec.P] : p.pts[0]]); return { pts: pts.map(([x, s]) => { const [y, z] = sec.point(s); return [x, y, z]; }), color: "#f87171" }; };
+const COL = { cut: "#22c55e", main: "#f97316", temp: "#22d3ee" };      // 2D/3D 共通: 切断=緑 / 本命タグ・タブ=橙 / 仮タグ=水色
+const V3 = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sc: (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  rot: (v, ax, th) => { const k = V3.norm(ax), c = Math.cos(th), s = Math.sin(th), kv = V3.cross(k, v), kd = V3.dot(k, v); return [0, 1, 2].map((i) => v[i] * c + kv[i] * s + k[i] * kd * (1 - c)); }
+};
+const workCurve = (p, sec) => { const pts = p.pts.concat([p.periodic ? [p.pts[0][0], p.pts[0][1] + sec.P] : p.pts[0]]); return { pts: pts.map(([x, s]) => { const [y, z] = sec.point(s); return [x, y, z]; }), color: COL.cut }; };
 function buildScene(res) {
   const g = state.geometry, sec = Section.of(g), pipes = [], curves = [], sad = res.paths.find((p) => p.meta && p.meta.curve);
   if (sad) {
     const m = sad.meta;
     pipes.push({ kind: "prism", sec: m.mainSec, x0: m.mainX[0], x1: m.mainX[1] }); pipes.push({ kind: "stub", ...m, len: 90 });
-    curves.push({ pts: m.curve.map((c) => [m.dx + c.X, c.Ym, c.Zm]), color: "#f87171" });
+    curves.push({ pts: m.curve.map((c) => [m.dx + c.X, c.Ym, c.Zm]), color: COL.cut });
     if (sad.kind === "hole") res.paths.forEach((p) => { if (p !== sad && !(p.meta && p.meta.curve)) curves.push(workCurve(p, sec)); });
     return { pipes, curves };
   }
@@ -824,11 +873,8 @@ function buildScene(res) {
   res.paths.forEach((p) => curves.push(workCurve(p, sec)));
   return { pipes, curves };
 }
-function draw3D(res) {
-  const cv = $("cv3d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
-  const sc = buildScene(res), cy = Math.cos(view3.yaw), sy = Math.sin(view3.yaw), cp = Math.cos(view3.pitch), sp = Math.sin(view3.pitch);
-  const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy; return [x1, y1 * sp + Z * cp]; };
-  const lines = [];
+function straightLines(res) {                                          // 直線パイプ＋切断線（＋タグ区間）。折れ曲がり表示のフォールバックにもなる
+  const sc = buildScene(res), lines = [];
   sc.pipes.forEach((p) => {
     if (p.kind === "prism") {
       const ol = Section.outline(p.sec, 48), steps = Math.max(2, Math.min(14, Math.round((p.x1 - p.x0) / 30)));
@@ -838,17 +884,73 @@ function draw3D(res) {
       const sg = Math.sin(p.g), cg = Math.cos(p.g), ca = Math.cos(p.phiA), sa = Math.sin(p.phiA), ol = Section.outline(p.brSec, 48);
       const W3 = (u, c2, c1) => { const Yb = p.e + c2, Zb = u * sg + c1 * cg; return [p.dx + u * cg - c1 * sg, Yb * ca + Zb * sa, -Yb * sa + Zb * ca]; };
       const us = p.curve.map((c) => c.u), u0 = Math.min(...us), u1 = Math.max(...us) + p.len;
-      p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[[p.dx + c.X, c.Ym, c.Zm], W3(c.u + p.len, c.Yb - p.e, 0).map((v, k) => (k === 0 ? p.dx + c.X + p.len * cg : k === 1 ? c.Ym + p.len * sg * sa : c.Zm + p.len * sg * ca))], "#7c8aa5", 1]); });
+      p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[[p.dx + c.X, c.Ym, c.Zm], [p.dx + c.X + p.len * cg, c.Ym + p.len * sg * sa, c.Zm + p.len * sg * ca]], "#7c8aa5", 1]); });
       [0.4, 0.7, 1].forEach((r) => { const u = u0 + (u1 - u0) * r; lines.push([ol.concat([ol[0]]).map(([y, z]) => W3(u, y, z)), "#7c8aa5", 1]); });
     }
   });
   sc.curves.forEach((c) => lines.push([c.pts, c.color, 2.4]));
+  if (!res.paths.some((p) => p.meta && p.meta.curve)) {
+    const sec = Section.of(state.geometry);
+    res.items.forEach((it) => it.gaps.forEach((gp, i) => { if (gp.length > 1) lines.push([gp.map(([x, s]) => { const [y, z] = sec.point(s); return [x, y, z]; }), (it.gapKinds || [])[i] === "temp" ? COL.temp : COL.main, 4.5]); }));
+  }
+  return lines;
+}
+function bentLines(res) {                                              // エビ管: ジョイントごとの曲げ角(bendDeg)を累積した折れ曲がりパイプ。切断線=ジョイントの輪（緑）＋タグ
+  const g = state.geometry, sec = Section.of(g), f = g.features.find((x) => x.enabled && x.type === "ebi");
+  if (!f || sec.kind !== "round") return null;
+  const js = Geometry.ebiJoints(f, sec).slice().sort((a, b) => a.x - b.x);
+  if (!js.length) return null;
+  const R = sec.R, L = g.stockLength, pie = f.style === "pie", tn = Math.max(0, Math.floor(Number(f.tagN) || 0)), lines = [];
+  const defTags = Array.from({ length: tn }, (_, j) => ({ phaseDeg: f.tagPhase + (360 * j) / tn, widthMm: j === 0 ? f.tagMainW : f.tagTempW, kind: j === 0 ? "main" : "temp" }));
+  let d = [1, 0, 0], u = [0, 0, 1], v = [0, 1, 0], C0 = [0, 0, 0];
+  const phiIn = (pie ? js[0].phaseDeg : js[0].phaseDeg + 180) * D2R;          // 曲がる向き（内側）: パイ=ヒンジ側 / エビ=最長点の反対側
+  let ein = V3.add(V3.sc(u, Math.cos(phiIn)), V3.sc(v, Math.sin(phiIn)));
+  const xs = [0, ...js.map((j) => j.x), L], pieces = [], joints = [];
+  for (let i = 0; i <= js.length; i++) {
+    const Cend = V3.add(C0, V3.sc(d, Math.max(0.1, xs[i + 1] - xs[i])));
+    pieces.push({ d, u, v, C0, Cend });
+    if (i < js.length) {
+      const jt = js[i]; ein = V3.rot(ein, d, (jt.twistDeg || 0) * D2R);        // twistDeg: 将来の3Dねじれ（曲げ面の回転）
+      const ax = V3.cross(d, ein), th = jt.bendDeg * D2R, d2 = V3.rot(d, ax, th);
+      joints.push({ J: Cend, n: V3.norm(V3.add(d, d2)), jt, d, u, v });
+      u = V3.rot(u, ax, th); v = V3.rot(v, ax, th); ein = V3.rot(ein, ax, th); d = d2; C0 = Cend;
+    }
+  }
+  const ring = (cen, n, p, psi) => { const q = V3.add(V3.sc(p.u, R * Math.cos(psi)), V3.sc(p.v, R * Math.sin(psi))), t = -V3.dot(q, n) / V3.dot(p.d, n); return V3.add(cen, V3.add(q, V3.sc(p.d, t))); };
+  pieces.forEach((p, i) => {
+    const sN = i === 0 ? p.d : joints[i - 1].n, eN = i === js.length ? p.d : joints[i].n, N = 48;
+    for (let k = 0; k < N; k += 3) { const ps = (2 * Math.PI * k) / N; lines.push([[ring(p.C0, sN, p, ps), ring(p.Cend, eN, p, ps)], "#475569", 1]); }
+    if (i === 0) lines.push([Array.from({ length: N + 1 }, (_, k) => ring(p.C0, sN, p, (2 * Math.PI * k) / N)), "#64748b", 1]);
+    if (i === js.length) lines.push([Array.from({ length: N + 1 }, (_, k) => ring(p.Cend, eN, p, (2 * Math.PI * k) / N)), "#64748b", 1]);
+  });
+  joints.forEach((j, i) => {
+    const p = pieces[i], tags = j.jt.tags || defTags, N = 180, pt = (k) => ring(j.J, j.n, p, (2 * Math.PI * k) / N);
+    for (let k = 0; k < N; k++) {
+      const mid = (2 * Math.PI * (k + 0.5)) / N; let color = COL.cut, w = 2.4;
+      tags.forEach((t) => { if (Math.abs(wrapPi(mid - t.phaseDeg * D2R)) <= t.widthMm / R / 2) { color = t.kind === "main" ? COL.main : COL.temp; w = 4.5; } });
+      lines.push([[pt(k), pt(k + 1)], color, w]);
+    }
+  });
+  lines.meta = { pieces, joints, totalDeg: js.reduce((t, j) => t + j.bendDeg, 0) };
+  return lines;
+}
+function renderLines(ctx, cv, lines, note) {
+  const W = cv.width, H = cv.height, cy = Math.cos(view3.yaw), sy = Math.sin(view3.yaw), cp = Math.cos(view3.pitch), sp = Math.sin(view3.pitch);
+  const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy; return [x1, y1 * sp + Z * cp]; };
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   lines.forEach((l) => l[0].forEach((q) => { const [a, b] = proj(q); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }));
-  if (!(x1 > x0)) return;
+  if (!(x1 > x0)) throw new Error("empty scene");
   const k = Math.min((W - 40) / (x1 - x0 || 1), (H - 40) / (y1 - y0 || 1)), P = (q) => { const [a, b] = proj(q); return [20 + (W - 40) / 2 + (a - (x0 + x1) / 2) * k, 20 + (H - 40) / 2 - (b - (y0 + y1) / 2) * k]; };
+  ctx.clearRect(0, 0, W, H);
   lines.forEach(([pts, color, w]) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, i) => { const [a, b] = P(q); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke(); });
-  ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.fillText("X→軸方向 / Z↑ A=0（パイプ上面）", 10, H - 8);
+  ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.fillText(note, 10, H - 8);
+}
+function draw3D(res) {                                                 // 折れ曲がり → 直線＋切断線 → メッセージ の順にフォールバック（Consoleにエラーを出さない）
+  const cv = $("cv3d"), ctx = cv.getContext("2d"), base = "X→軸方向 / Z↑ A=0（パイプ上面）";
+  let bentFailed = false;
+  try { const lines = bentLines(res); if (lines) { renderLines(ctx, cv, lines, `エビ管: 折れ曲がり表示（総曲げ ${fmt(lines.meta.totalDeg, 1)}°）／ ${base}`); return; } } catch (e) { bentFailed = true; }
+  try { renderLines(ctx, cv, straightLines(res), `${bentFailed ? "⚠ 折れ曲がり表示に失敗したため直線表示にしています ／ " : ""}${base}`); return; } catch (e) { /* 次へ */ }
+  try { ctx.clearRect(0, 0, cv.width, cv.height); ctx.fillStyle = "#94a3b8"; ctx.font = "14px sans-serif"; ctx.fillText("3D表示を生成できませんでした（2D展開図・Gコードは有効です）", 20, 40); } catch (e) { /* 何もしない */ }
 }
 (function bind3D() {
   const cv = $("cv3d"); let drag = null;
@@ -874,6 +976,7 @@ const History = {
   btn() { const b = $("undoBtn"); b.disabled = !this.stack.length; b.textContent = `↩ Undo${this.stack.length ? ` (${this.stack.length})` : ""}`; }
 };
 $("undoBtn").addEventListener("click", () => History.undo());
+$("resetPipe").addEventListener("click", () => { History.discrete(); const d = defaultState().geometry; ["type", "od", "wall", "stockLength"].forEach((k) => { state.geometry[k] = d[k]; }); syncStatic(); refresh(); });
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) { e.preventDefault(); History.undo(); } });
 function applyShow() { document.querySelectorAll("[data-show]").forEach((el) => { el.style.display = el.dataset.show === state.geometry.type ? "" : "none"; }); }
 
@@ -917,7 +1020,7 @@ $("preDel").addEventListener("click", () => { const p = presets(), n = $("preLis
 
 /* ====================== 起動 ====================== */
 buildStatic(); syncStatic(); renderPresets(); renderFeatures(); refresh();
-window.SnapPipe = { get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
+window.SnapPipe = { draw3D, bentLines, straightLines, COL, get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
 })();
 </script>
 </body>
