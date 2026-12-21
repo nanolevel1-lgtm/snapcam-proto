@@ -818,37 +818,31 @@ function buildScene(res) {
     pipes.push({ kind: "prism", sec: m.mainSec, x0: m.mainX[0], x1: m.mainX[1] }); pipes.push({ kind: "stub", ...m, len: 90 });
     curves.push({ pts: m.curve.map((c) => [m.dx + c.X, c.Ym, c.Zm]), color: "#f87171" });
     if (sad.kind === "hole") res.paths.forEach((p) => { if (p !== sad && !(p.meta && p.meta.curve)) curves.push(workCurve(p, sec)); });
-    return { pipes, curves, bentLines: null };
+    return { pipes, curves };
   }
-  const ebiFeat = g.features.find((f) => f.enabled && f.type === "ebi" && sec.kind === "round");
-  if (ebiFeat) return { pipes: [], curves: [], bentLines: buildEbiBentScene(ebiFeat, sec, g.stockLength) };
   pipes.push({ kind: "prism", sec, x0: 0, x1: g.stockLength });
   res.paths.forEach((p) => curves.push(workCurve(p, sec)));
-  return { pipes, curves, bentLines: null };
+  return { pipes, curves };
 }
 function draw3D(res) {
   const cv = $("cv3d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
   const sc = buildScene(res), cy = Math.cos(view3.yaw), sy = Math.sin(view3.yaw), cp = Math.cos(view3.pitch), sp = Math.sin(view3.pitch);
   const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy; return [x1, y1 * sp + Z * cp]; };
   const lines = [];
-  if (sc.bentLines) {
-    sc.bentLines.forEach((l) => lines.push([l.pts, l.color, l.w]));
-  } else {
-    sc.pipes.forEach((p) => {
-      if (p.kind === "prism") {
-        const ol = Section.outline(p.sec, 48), steps = Math.max(2, Math.min(14, Math.round((p.x1 - p.x0) / 30)));
-        ol.forEach(([y, z], i) => { if (i % 3 === 0) lines.push([[[p.x0, y, z], [p.x1, y, z]], "#475569", 1]); });
-        for (let k = 0; k <= steps; k++) { const x = p.x0 + ((p.x1 - p.x0) * k) / steps; lines.push([ol.concat([ol[0]]).map(([y, z]) => [x, y, z]), "#64748b", 1]); }
-      } else {
-        const sg = Math.sin(p.g), cg = Math.cos(p.g), ca = Math.cos(p.phiA), sa = Math.sin(p.phiA), ol = Section.outline(p.brSec, 48);
-        const W3 = (u, c2, c1) => { const Yb = p.e + c2, Zb = u * sg + c1 * cg; return [p.dx + u * cg - c1 * sg, Yb * ca + Zb * sa, -Yb * sa + Zb * ca]; };
-        const us = p.curve.map((c) => c.u), u0 = Math.min(...us), u1 = Math.max(...us) + p.len;
-        p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[[p.dx + c.X, c.Ym, c.Zm], W3(c.u + p.len, c.Yb - p.e, 0).map((v, k) => (k === 0 ? p.dx + c.X + p.len * cg : k === 1 ? c.Ym + p.len * sg * sa : c.Zm + p.len * sg * ca))], "#7c8aa5", 1]); });
-        [0.4, 0.7, 1].forEach((r) => { const u = u0 + (u1 - u0) * r; lines.push([ol.concat([ol[0]]).map(([y, z]) => W3(u, y, z)), "#7c8aa5", 1]); });
-      }
-    });
-    sc.curves.forEach((c) => lines.push([c.pts, c.color, 2.4]));
-  }
+  sc.pipes.forEach((p) => {
+    if (p.kind === "prism") {
+      const ol = Section.outline(p.sec, 48), steps = Math.max(2, Math.min(14, Math.round((p.x1 - p.x0) / 30)));
+      ol.forEach(([y, z], i) => { if (i % 3 === 0) lines.push([[[p.x0, y, z], [p.x1, y, z]], "#475569", 1]); });
+      for (let k = 0; k <= steps; k++) { const x = p.x0 + ((p.x1 - p.x0) * k) / steps; lines.push([ol.concat([ol[0]]).map(([y, z]) => [x, y, z]), "#64748b", 1]); }
+    } else {
+      const sg = Math.sin(p.g), cg = Math.cos(p.g), ca = Math.cos(p.phiA), sa = Math.sin(p.phiA), ol = Section.outline(p.brSec, 48);
+      const W3 = (u, c2, c1) => { const Yb = p.e + c2, Zb = u * sg + c1 * cg; return [p.dx + u * cg - c1 * sg, Yb * ca + Zb * sa, -Yb * sa + Zb * ca]; };
+      const us = p.curve.map((c) => c.u), u0 = Math.min(...us), u1 = Math.max(...us) + p.len;
+      p.curve.forEach((c, i) => { if (i % 4) return; lines.push([[[p.dx + c.X, c.Ym, c.Zm], W3(c.u + p.len, c.Yb - p.e, 0).map((v, k) => (k === 0 ? p.dx + c.X + p.len * cg : k === 1 ? c.Ym + p.len * sg * sa : c.Zm + p.len * sg * ca))], "#7c8aa5", 1]); });
+      [0.4, 0.7, 1].forEach((r) => { const u = u0 + (u1 - u0) * r; lines.push([ol.concat([ol[0]]).map(([y, z]) => W3(u, y, z)), "#7c8aa5", 1]); });
+    }
+  });
+  sc.curves.forEach((c) => lines.push([c.pts, c.color, 2.4]));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   lines.forEach((l) => l[0].forEach((q) => { const [a, b] = proj(q); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }));
   if (!(x1 > x0)) return;
