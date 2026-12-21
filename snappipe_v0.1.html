@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapPipe Phase 1 MVP v0.3.1</title>
+<title>SnapPipe Phase 1 MVP v0.3.2</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--border:#334155}
 *{box-sizing:border-box}
@@ -23,6 +23,7 @@ button:disabled,select:disabled,input:disabled{opacity:.5}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row>button{flex:1;min-width:120px}
 .feat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:10px}
 .feat.off{opacity:.55}
+.nest{margin:10px 0 0 14px;padding:8px 10px;border-left:3px solid var(--accent);background:rgba(59,130,246,.07);border-radius:0 8px 8px 0}.nest .nh{font-weight:700;font-size:.86rem;margin-bottom:4px}.nest .nd{color:var(--muted);font-size:.78rem;line-height:1.5;margin-bottom:8px}
 .fh{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:700}.fh span{flex:1}.fh button{width:auto;padding:6px 10px;font-size:.78rem}
 .pf{font-size:.86rem;padding:6px 10px;border-radius:8px;margin-top:6px;border:1px solid var(--border)}
 .pf.error{background:#450a0a;border-color:#ef4444}.pf.warn{background:#3b2a05;border-color:#f59e0b}.pf.info{background:#0b2a3b;border-color:#38bdf8}.pf.ok{background:#052e16;border-color:#22c55e}
@@ -34,7 +35,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <body>
 <div class="wrap">
   <div class="card">
-    <h1>SnapPipe <small>Phase 1 MVP v0.3.1 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
+    <h1>SnapPipe <small>Phase 1 MVP v0.3.2 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
     <div class="muted">内部計算はすべて mm（展開図：X=軸方向 / Y=円周方向の弧長）。Gコードの A 軸は <b>deg</b>（A = 弧長 ÷ (π×OD) × 360）で出力します。実機未検証です。必ず空運転（トーチOFF）で確認してから使ってください。</div>
   </div>
 
@@ -52,7 +53,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
       <button class="ok" id="addMiter">＋ マイターカット</button>
       <button class="ok" id="addSaddle">＋ 交差カット（サドル／フィッシュマウス）</button>
       <button class="ok" id="addHole">＋ 穴あけ（丸・長穴・角穴）</button>
-      <button class="ok" id="addEbi">＋ エビ管（等角度パイカット・タグ残し）</button>
+      <button class="ok" id="addEbi">＋ 連鎖エビ管（パイカット）を追加（タグ残し）</button>
     </div>
     <div id="features"></div>
   </div>
@@ -69,9 +70,13 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
       <button class="sec" id="yAxisBtn">縦軸: 弧長 mm</button>
       <button class="sec" id="nomBtn">元の形（青）: 表示</button>
     </div>
-    <label style="margin-top:8px">2D展開図（横＝軸方向 X mm ／ 縦＝円周方向）　緑=切断パス ／ 橙=本命タグ(ヒンジ)・タブ ／ 水色=仮タグ ／ 紫=リードイン・アウト（2Dのみ）／ 赤点線=早送り（2Dのみ）／ 青=元の形 ／ ○=ピアス ／ 数字=切断順</label>
+    <label style="margin-top:8px">① 2D展開図（横＝軸方向 X mm ／ 縦＝円周方向。連鎖エビ管は本命ヒンジを下・V字の開きを上に揃えて表示）<br>緑=切断パス ／ 橙=本命タグ（ヒンジ＝曲げの折り目の基準） ／ 水色=仮タグ（加工中の円筒保持用ブリッジ） ／ 紫=リードイン・アウト（2Dのみ） ／ 赤点線=早送り（2Dのみ） ／ 青=元の形 ／ ○=ピアス ／ 数字=切断順（点から離して表示）／ 右端の□=タグ位置・幅</label>
     <canvas id="cv2d" width="900" height="520"></canvas>
-    <label style="margin-top:10px">簡易3D（ドラッグで回転）　緑=切断線 ／ 橙=本命タグ(ヒンジ)・タブ ／ 水色=仮タグ　※エビ管は曲げ角を累積した折れ曲がり表示</label>
+    <label style="margin-top:12px">② 切断プレビュー（加工中・ストレート円筒。V字の開きを上向きに表示。ドラッグで回転）<br>緑=切断線 ／ 橙=本命タグ（ヒンジ） ／ 水色=仮タグ（加工中の脱落・垂れ・潰れ防止ブリッジ。曲げ加工時に除去・破断する前提）</label>
+    <canvas id="cvCut3d" width="900" height="360"></canvas>
+    <div class="row"><button class="sec" id="cutIso">斜め</button><button class="sec" id="cutSide">真横</button><button class="sec" id="cutEnd">軸方向</button></div>
+    <label style="margin-top:12px">③ 完成3D（仮タグ除去・接合後）（ドラッグで回転）</label>
+    <div style="color:var(--muted);font-size:.8rem;margin:2px 0 6px">※仮タグを切除・破断し、切断面を接触させて接合した状態です（仮タグは表示しません）。緑=接合ライン ／ 橙=本命タグ（ヒンジ）。#1,#2…の全セグメントを曲げ角で累積して描きます。</div>
     <canvas id="cv3d" width="900" height="440"></canvas>
     <div class="row"><button class="sec" id="v3Iso">斜め</button><button class="sec" id="v3Top">真上</button><button class="sec" id="v3Side">真横</button><button class="sec" id="v3End">軸方向から</button></div>
   </div>
@@ -110,7 +115,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <script>
 (function () {
 "use strict";
-const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.3.1 (Phase 1 MVP + Undo / square pipe / mixed-section mock / ebi-kan pie-cut with tags)";
+const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.3.2 (Phase 1 MVP + Undo / square pipe / mixed-section mock / ebi-kan pie-cut with tags)";
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
@@ -137,7 +142,7 @@ function defaultState() {
 }
 const FEATURE_DEFAULTS = {
   ebi: () => ({ type: "ebi", enabled: true, style: "ebi", x0: 80, pieces: 5, totalDeg: 90, pitchMode: "auto", bendR: 72.9, pitch: 29, phase0: 0, kerfPos: "center", kerf: 0, overlapDeg: -1,
-    tagN: 3, tagMainW: 4, tagTempW: 3, tagPhase: 0, chuckSide: "x0", cutOrder: "chuck_first", joints: null }),
+    tagN: 3, tagMainW: 4, tagTempW: 10, tagPhase: 0, chuckSide: "x0", cutOrder: "chuck_first", joints: null }),
   miter: () => ({ type: "miter", enabled: true, x0: 100, angle: 45, base: "face", ref: "center", dir: 0, keep: "+x" }),
   saddle: () => ({ type: "saddle", enabled: true, target: "branch", partnerType: "round", partnerOD: 114.3, partnerW: 80, partnerH: 80, partnerRc: 6, angle: 90, offset: 0, x0: 30, aDeg: 0, mainRot: 0, clearance: 0 }),
   hole: () => ({ type: "hole", enabled: true, shape: "round", x: 150, aDeg: 0, d: 12, l: 30, w: 10, h: 20, cr: 2, rot: 0, proj: "radial", scrap: "inside", nx: 1, px: 30, na: 1, pa: 0 })
@@ -367,14 +372,14 @@ const Geometry = {
     if (Array.isArray(f.joints) && f.joints.length) return f.joints;
     const m = Math.max(1, Math.floor(f.pieces) - 1), alpha = f.totalDeg / (2 * m), tn = Math.tan(alpha * D2R);   // 総曲げ角Θ → 1ジョイントの曲げ=Θ/m、切断面の傾き α=Θ/(2m)
     const pitch = f.pitchMode === "manual" ? f.pitch : 2 * f.bendR * tn;                                     // ピース中心線長＝2·Rb·tanα
-    return Array.from({ length: m }, (_, k) => ({ index: k, x: f.x0 + k * pitch, alphaDeg: alpha, bendDeg: 2 * alpha, phaseDeg: f.style === "pie" ? f.phase0 : f.phase0 + 180 * k, twistDeg: 0, tags: null }));
+    return Array.from({ length: m }, (_, k) => ({ index: k, x: f.x0 + k * pitch, alphaDeg: alpha, bendDeg: 2 * alpha, phaseDeg: f.style === "pie" ? f.phase0 : f.phase0 + 180 * k, twistDeg: 0, bendPhaseDeg: f.style === "pie" ? f.phase0 : f.phase0 + 180, tags: null }));
   },
   ebi(f, st, sec) {
     if (sec.kind !== "round") { issue("error", "エビ管: 丸パイプのみ対応です（角パイプは未対応）"); return []; }
     if (!f.joints && !(f.pieces >= 2)) { issue("error", "エビ管: 分割数（ピース数）は 2 以上にしてください"); return []; }
     const js = Geometry.ebiJoints(f, sec), R = sec.R, P = sec.P, tn = Math.max(0, Math.floor(Number(f.tagN) || 0));
     if (js.some((j) => !(j.alphaDeg > 0 && j.alphaDeg < 85))) { issue("error", "エビ管: 切断面の傾き α は 0〜85° にしてください（総曲げ角・分割数を確認）"); return []; }
-    const defTags = Array.from({ length: tn }, (_, j) => ({ phaseDeg: f.tagPhase + (360 * j) / tn, widthMm: j === 0 ? f.tagMainW : f.tagTempW, kind: j === 0 ? "main" : "temp" }));
+    const defTags = ebiTags(f);                                                  // 連鎖エビ管（パイカット）は「ヒンジ位置(phase0)からの相対位相」
     const cuts = [];
     js.forEach((jt) => {
       const A = R * Math.tan(jt.alphaDeg * D2R);
@@ -387,7 +392,7 @@ const Geometry = {
       const phi = c.jt.phaseDeg * D2R, N = Math.max(180, Math.ceil(Math.hypot(P, 4 * Math.abs(c.A)) / st.process.maxSeg_mm)), sBase = (c.A >= 0 ? phi + Math.PI : phi) * R, pts = [];
       for (let k = 0; k < N; k++) { const s = sBase + (P * k) / N; pts.push([c.xc + c.A * Math.cos(s / R - phi), s]); }
       const wedge = f.style === "pie" && f.kerfPos === "wedge";
-      return { kind: "cutoff", label: `${f.style === "pie" ? "パイ" : "エビ"} #${c.jt.index + 1}${c.side === "M" ? "" : c.side} α${fmt(c.jt.alphaDeg, 2)}°`, pts, periodic: true,
+      return { kind: "cutoff", label: `${f.style === "pie" ? "連鎖エビ管（パイカット）" : "エビ管"} #${c.jt.index + 1}${c.side === "M" ? "" : c.side} α${fmt(c.jt.alphaDeg, 2)}°`, pts, periodic: true,
         keep: f.style === "pie" ? (c.side === "L" ? "-x" : "+x") : "+x", noOffset: !wedge, noLead: true,
         wedgeLead: f.style === "pie" ? { A: Math.abs(c.A), phiH: c.jt.phaseDeg * D2R, R } : undefined, startPhaseDeg: f.style === "pie" ? c.jt.phaseDeg + 180 : undefined, kerf: f.kerf > 0 ? f.kerf : undefined, overlap_deg: f.overlapDeg >= 0 ? f.overlapDeg : undefined,
         tags: c.jt.tags || (tn ? defTags : undefined), ord: i, meta: { joint: c.jt, side: c.side, A: c.A, xc: c.xc } };
@@ -519,7 +524,7 @@ const Process = {
       if (P.leadIn.type !== "none" && !path.noLead && !pc.pre.length) issue("warn", `${path.label}: リードインを付けられませんでした（${tooSmall ? "輪郭の内側が狭い" : "ストック範囲外／形に干渉"}）`);
       if (P.leadOut.enabled && !path.noLead && !pc.post.length) issue("warn", `${path.label}: リードアウトを付けられませんでした`);
     });
-    if (wedgeNotes.length) issue("info", `${path.label}: V字が狭い／タグ直後のため、リードイン・アウトを ${wedgeNotes.length} 箇所で短縮・省略しました`);
+    if (wedgeNotes.length && !issues.some((i) => i.msg.startsWith("連鎖エビ管（パイカット）: ヒンジ付近"))) issue("info", "連鎖エビ管（パイカット）: ヒンジ付近などV字が狭い箇所は、リードイン・アウトを自動で短縮・省略しています（各ピースの lead-in 表示はGコードのコメントで確認）");
     if (ts && path.startPhaseDeg !== undefined && pieces.length > 1) {        // V字の開きが最も大きい位置（ヒンジの反対側）を含む区間から切り始める
       const sc_ = Section.of(st.geometry), dist = pieces.map((pc) => { const a = sc_.phi(pc.body[0][1]) / D2R, b = sc_.phi(pc.body[pc.body.length - 1][1]) / D2R, rel = ((((path.startPhaseDeg - a) % 360) + 360) % 360); return rel <= b - a ? 0 : Math.min(rel - (b - a), 360 - rel); });
       const bi = dist.indexOf(Math.min(...dist)); pieces = pieces.slice(bi).concat(pieces.slice(0, bi));
@@ -582,7 +587,7 @@ const GCode = {
       const k = first && P.aUnwrap !== "continuous" ? Math.floor(seq[0][1] / C + 1e-9) : Math.round((seq[0][1] - prevS) / C), shifted = seq.map((p) => [p[0], p[1] - k * C]), mp = shifted.map((p) => Motion.toMachine(p, st, sec));
       first = false; prevS = shifted[shifted.length - 1][1];
       n++; L.push("", `; --- [${n}] ${it.label}${it.pieces.length > 1 ? ` piece ${pi + 1}/${it.pieces.length}` : ""} | lead-in:${pc.pre.length ? P.leadIn.type : "none"} lead-out:${pc.post.length ? "on" : "off"} ---`);
-      if (pc.tag) L.push(`; (tag before this piece: ${pc.tag.kind === "main" ? "main/hinge" : "temp"} ${fmt(pc.tag.w, 1)}mm @A=${fmt(pc.tag.phaseDeg, 1)}deg - torch off, A stays unwrapped)`);
+      if (pc.tag) L.push(`; (tag before this piece: ${pc.tag.kind === "main" ? "main/hinge" : "temp holding-bridge (break off before bending)"} ${fmt(pc.tag.w, 1)}mm @A=${fmt(pc.tag.phaseDeg, 1)}deg - torch off, A stays unwrapped)`);
       L.push(`G0 X${fmt(mp[0].X)} A${fmt(mp[0].A)}${zs(mp[0])}`, P.torchOn, `G4 P${fmt(P.pierce_s, 2)} ; pierce`, ...Hooks.thc.afterPierce(st));
       const cornerThr = Math.cos((180 - st.thc.cornerAngle_deg) * D2R);
       for (let i = 1; i < mp.length; i++) {
@@ -645,7 +650,8 @@ function preflight(st, paths, items) {
     }
     if (tn > 0) [[f.tagMainW, "本命"], [f.tagTempW, "仮"]].forEach(([w, nm]) => { if (w < Math.max(2 * kerf, 2)) issue("warn", `エビ管 #${idx + 1}: ${nm}タグ幅 ${w}mm は極小です（目安 ${fmt(Math.max(2 * kerf, 2), 1)}mm 以上）`); });
     else issue("warn", `エビ管 #${idx + 1}: タグなし（切断後にパイプが暴れる／落下するおそれ）`);
-    issue("info", `エビ管 #${idx + 1}: ${f.style === "pie" ? "パイカット" : "エビ管"} ${js.length}ジョイント（${js.length + 1}ピース）, 傾きα=${fmt(js[0].alphaDeg, 2)}°, 総曲げ ${fmt(js.reduce((t, j) => t + j.bendDeg, 0), 1)}°`);
+    issue("info", `#${idx + 1} ${f.style === "pie" ? "連鎖エビ管（パイカット）" : "エビ管"} ${js.length}ジョイント（${js.length + 1}ピース）, 傾きα=${fmt(js[0].alphaDeg, 2)}°, 総曲げ ${fmt(js.reduce((t, j) => t + j.bendDeg, 0), 1)}°`);
+    if (tn > 0) issue("info", `#${idx + 1} タグの意味: 本命タグ＝ヒンジ（曲げの折り目の基準）／ 仮タグ＝加工中の円筒保持用ブリッジ（脱落・垂れ・潰れ防止）。仮タグは曲げ加工時に除去・破断する前提で、曲げ角を拘束するヒンジではありません`);
   });
   if (!items.length) issue("info", "加工内容がありません。「＋」から追加してください");
   if (st.thc.mode !== "off") issue("info", `THC: ${st.thc.mode}（${st.thc.emit === "comment" ? "コメントとして出力。実機検証前" : "実行コードとして出力"}）`);
@@ -751,15 +757,15 @@ function syncStatic() {
 /* ====================== UI：加工内容 ====================== */
 const FDEF = {
   ebi: (f) => [
-    ["style", "方式", "sel", [["ebi", "エビ管（1ジョイント=傾斜切断1本・傾き交互）"], ["pie", "パイカット（1ジョイント=V字2本・頂点がヒンジ）"]]],
+    ["style", "方式", "sel", [["ebi", "エビ管（1ジョイント=傾斜切断1本・傾き交互）"], ["pie", "連鎖エビ管（パイカット）：1ジョイント=V字2本・頂点がヒンジ"]]],
     ["x0", "開始X＝最初のジョイント中心 (mm)", "num"], ["pieces", "分割数（ピース数）", "num"], ["totalDeg", "総曲げ角 (°)", "num"],
     ["pitchMode", "ピッチ", "sel", [["auto", "曲げ半径から自動（2·Rb·tanα）"], ["manual", "手入力"]]]
   ].concat(f.pitchMode === "manual" ? [["pitch", "ピッチ (mm)", "num"]] : [["bendR", "曲げ半径 Rb (mm)", "num"]]).concat([
     ["phase0", "基準の向き A (°)（最長点／ヒンジ側）", "num"],
-    ["kerfPos", "カーフの取り方", "sel", [["center", "切断線の中心（両側から削る）"], ["wedge", "パイ: 捨てる(V字)側へ寄せる"]]],
+    ["kerfPos", "カーフの取り方", "sel", [["center", "切断線の中心（両側から削る）"], ["wedge", "連鎖エビ管（パイカット）: 捨てる(V字)側へ寄せる"]]],
     ["kerf", "カーフ幅 (mm)（0=共通設定）", "num"], ["overlapDeg", "重ね切り (°)（−1=共通設定／タグ有りは使わない）", "num"],
-    ["tagN", "タグ本数", "sel", [["3", "3点（120°等間隔）"], ["4", "4点（90°等間隔）"], ["0", "なし"]]],
-    ["tagMainW", "本命タグ幅 (mm)", "num"], ["tagTempW", "仮タグ幅 (mm)", "num"], ["tagPhase", "本命タグの位相 A (°)", "num"],
+    ["tagN", "タグ本数", "sel", [["3", "3点＝本命(ヒンジ)＋仮2点（120°等間隔）"], ["4", "4点＝本命(ヒンジ)＋仮3点（90°等間隔）"], ["0", "なし"]]],
+    ["tagMainW", "本命タグ幅 (mm)（ヒンジ＝曲げの折り目の基準）", "num"], ["tagTempW", "仮タグ幅 (mm)（加工中の円筒保持ブリッジ）", "num"], ["tagPhase", "本命タグの位相 (°)（連鎖エビ管はヒンジ位置からの相対。0=ヒンジ／仮タグは等間隔: 3点なら+120°/+240°）", "num"],
     ["chuckSide", "チャック側", "sel", [["x0", "X=0側"], ["xmax", "X=L側"]]], ["cutOrder", "切断順", "sel", [["chuck_first", "チャック側（奥）→ 自由端（手前）"], ["free_first", "自由端 → チャック側"]]]
   ]),
   miter: () => [
@@ -784,18 +790,25 @@ const FDEF = {
   ).concat([["scrap", "不要な側", "sel", [["inside", "内側（穴）"], ["outside", "外側（内側が製品）"]]],
     ["nx", "軸方向の数", "num"], ["px", "軸方向ピッチ (mm)", "num"], ["na", "円周方向の数", "num"], ["pa", "円周ピッチ (°) 0=等分割", "num"]])
 };
-const FTITLE = { miter: "マイターカット", saddle: "交差カット", hole: "穴あけ", ebi: "エビ管（等角度パイカット）" };
+const FTITLE = { miter: "マイターカット", saddle: "交差カット", hole: "穴あけ", ebi: "連鎖エビ管（パイカット）" };
+const EBI_NOTE = "本命タグ＝曲げるときの蝶番（ヒンジ・折り目）の基準。仮タグ＝【切断加工中】の円筒保持用ブリッジ（脱落・垂れ・潰れ防止）で、曲げ加工時は除去・破断する前提です。曲げ角を拘束するヒンジではありません。";
+const featFieldHtml = (i, f) => ([k, lab, t, o]) => `<div><label>${lab}</label>${t === "sel" ? `<select data-fi="${i}" data-k="${k}">${o.map(([v, tx]) => `<option value="${v}" ${String(f[k]) === String(v) ? "selected" : ""}>${tx}</option>`).join("")}</select>` : `<input data-fi="${i}" data-k="${k}" type="number" step="any" inputmode="decimal" value="${f[k]}" />`}</div>`;
+function fieldsHtml(i, f) {                                              // 連鎖エビ管: 「方式」を最上段、その下に「現在のエビ管」設定ブロックをネスト
+  const defs = FDEF[f.type](f), fh = featFieldHtml(i, f);
+  if (f.type !== "ebi") return `<div class="grid">${defs.map(fh).join("")}</div>`;
+  return `<div class="grid">${fh(defs[0])}</div><div class="nest"><div class="nh">現在のエビ管（#${i + 1}）の設定</div><div class="nd">${EBI_NOTE}</div><div class="grid">${defs.slice(1).map(fh).join("")}</div></div>`;
+}
 function renderFeatures() {
   const box = $("features"), n = state.geometry.features.length;
   box.innerHTML = state.geometry.features.map((f, i) => `<div class="feat ${f.enabled ? "" : "off"}" data-i="${i}">
     <div class="fh"><input type="checkbox" data-en="${i}" ${f.enabled ? "checked" : ""} /><span>#${i + 1} ${FTITLE[f.type]}</span><button class="sec" data-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button><button class="sec" data-down="${i}" ${i === n - 1 ? "disabled" : ""}>↓</button><button class="sec" data-dup="${i}">複製</button><button class="del" data-del="${i}">削除</button></div>
-    <div class="grid">${FDEF[f.type](f).map(([k, lab, t, o]) => `<div><label>${lab}</label>${t === "sel" ? `<select data-fi="${i}" data-k="${k}">${o.map(([v, tx]) => `<option value="${v}" ${String(f[k]) === String(v) ? "selected" : ""}>${tx}</option>`).join("")}</select>` : `<input data-fi="${i}" data-k="${k}" type="number" step="any" inputmode="decimal" value="${f[k]}" />`}</div>`).join("")}</div></div>`).join("");
+    ${fieldsHtml(i, f)}</div>`).join("");
   box.querySelectorAll("[data-fi]").forEach((el) => {
     const f = () => {
       History.begin();
       const i = Number(el.dataset.fi), k = el.dataset.k, ft = state.geometry.features[i];
       ft[k] = el.tagName === "SELECT" ? el.value : num(el.value, 0);
-      if (el.tagName === "SELECT" && ["shape", "target", "partnerType"].includes(k)) renderFeatures();
+      if (el.tagName === "SELECT" && ["shape", "target", "partnerType", "style", "pitchMode"].includes(k)) renderFeatures();
       schedule();
     };
     el.addEventListener("input", f); el.addEventListener("change", f);
@@ -816,42 +829,66 @@ $("addEbi").addEventListener("click", () => addFeature("ebi"));
 
 /* ====================== 描画：2D展開図 ====================== */
 function draw2D(res) {
-  const cv = $("cv2d"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, g = state.geometry, sec = Section.of(g), C = sec.P;
+  const cv = $("cv2d"), ctx = cv.getContext("2d");
+  try { draw2Dbody(cv, ctx, res); }
+  catch (e) { try { ctx.setLineDash([]); ctx.clearRect(0, 0, cv.width, cv.height); ctx.fillStyle = "#94a3b8"; ctx.font = "14px sans-serif"; ctx.textAlign = "left"; ctx.fillText("2D展開図を描画できませんでした（Gコード・プリフライトは有効です）", 20, 40); } catch (_) { /* 何もしない */ } }
+}
+function draw2Dbody(cv, ctx, res) {
+  const W = cv.width, H = cv.height, g = state.geometry, sec = Section.of(g), C = sec.P;
   ctx.clearRect(0, 0, W, H);
+  // 連鎖エビ管: 最初の有効な連鎖エビ管（パイカット）の本命ヒンジ位相を下端に揃える（V字の開きが上、ヒンジが下）
+  const anchorF = g.features.find((x) => x.enabled && x.type === "ebi" && x.style === "pie"), anchorDeg = anchorF ? anchorF.phase0 : 0, sOff = anchorF ? Geometry.degToS(anchorDeg, sec) : 0;
+  const marks = [];
+  res.items.forEach((it) => it.gaps.forEach((gp, i) => {
+    const kind = (it.gapKinds || [])[i]; if (!kind || gp.length < 2) return;
+    const sm = gp[Math.floor(gp.length / 2)][1], rel = (((sm - sOff) % C) + C) % C;
+    if (marks.some((m) => m.kind === kind && Math.min(Math.abs(m.rel - rel), C - Math.abs(m.rel - rel)) < 3)) return;          // 同じタグ（カットごとの微小なずれ）は1つにまとめる
+    marks.push({ kind, rel, w: polyLen(gp), deg: (((sec.phi(sm) / D2R) % 360) + 360) % 360 });
+  }));
   let xMin = 0, xMax = g.stockLength;
   res.items.forEach((it) => it.pieces.forEach((pc) => Process.seq(pc).forEach((p) => { xMin = Math.min(xMin, p[0]); xMax = Math.max(xMax, p[0]); })));
-  const padL = 56, padB = 30, padT = 12, padR = 12, k = Math.min((W - padL - padR) / (xMax - xMin), (H - padT - padB) / C);
-  const X = (x) => padL + (x - xMin) * k, Y = (s) => H - padB - s * k;
-  ctx.fillStyle = "#0b1220"; ctx.fillRect(X(0), Y(C), g.stockLength * k, C * k);
-  ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.strokeRect(X(0), Y(C), g.stockLength * k, C * k);
-  ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif"; ctx.textAlign = "right";
-  const yDeg = state.view.yAxis === "deg";
-  (yDeg ? [0, 90, 180, 270, 360] : [0, 0.25, 0.5, 0.75, 1].map((r) => r * C)).forEach((v) => { const s = yDeg ? Geometry.degToS(v, sec) : v; ctx.fillText(yDeg ? `${v}°` : fmt(v, 0), padL - 6, Y(s) + 4); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(xMin), Y(s)); ctx.lineTo(X(xMax), Y(s)); ctx.stroke(); });
-  ctx.textAlign = "center";
-  for (let x = Math.ceil(xMin / 50) * 50; x <= xMax; x += 50) { ctx.fillText(String(x), X(x), H - 10); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(x), Y(C)); ctx.stroke(); }
-  ctx.save(); ctx.beginPath(); ctx.rect(padL, Y(C), W - padL - padR, C * k); ctx.clip();
-  const stroke = (pts, color, w, dash) => Exporters.wraps(pts, C).forEach((wp) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); wp.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.stroke(); ctx.setLineDash([]); });
-  if (state.view.nominal) res.items.forEach((it) => stroke(it.nominal.concat([[it.nominal[0][0], it.nominal[0][1] + (it.periodic ? C : 0)]]), "#3b82f6", 1.2));
-  let cur = [0, 0], idx = 0;
-  const start = (pc) => (pc.pre.length ? pc.pre[0] : pc.body[0]);
-  res.items.forEach((it) => it.pieces.forEach((pc) => {
-    const s0 = start(pc), s1 = [s0[0], s0[1]];
-    stroke([cur, s1], "#ef4444", 1, [4, 4]);
-    stroke([...pc.body, ...pc.ov.slice(1)], "#22c55e", 2);
-    if (pc.pre.length) stroke(pc.pre, "#e879f9", 2.2);
-    if (pc.post.length) stroke(pc.post, "#e879f9", 2.2);
-    cur = Process.seq(pc).slice(-1)[0].slice();
-  }));
-  res.items.forEach((it) => it.gaps.forEach((gp, i) => stroke(gp, (it.gapKinds || [])[i] === "temp" ? COL.temp : COL.main, 5)));   // 本命タグ/タブ=橙、仮タグ=水色
-  res.items.forEach((it) => it.pieces.forEach((pc) => {
-    const s0 = start(pc); idx++;
-    Exporters.wraps([s0], C).forEach((wp) => { ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(wp[0][0]), Y(wp[0][1]), 5, 0, TAU); ctx.stroke(); ctx.fillStyle = "#facc15"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left"; ctx.fillText(String(idx), X(wp[0][0]) + 7, Y(wp[0][1]) - 6); });
-  }));
-  ctx.restore();
+  const padL = 56, padB = 30, padT = 12, padR = marks.length ? 112 : 12, k = Math.min((W - padL - padR) / (xMax - xMin), (H - padT - padB) / C);
+  const X = (x) => padL + (x - xMin) * k, Y = (s) => H - padB - (s - sOff) * k, yTop = Y(sOff + C), yBot = Y(sOff);
+  ctx.fillStyle = "#0b1220"; ctx.fillRect(X(0), yTop, g.stockLength * k, C * k);
+  ctx.strokeStyle = "#475569"; ctx.lineWidth = 1; ctx.strokeRect(X(0), yTop, g.stockLength * k, C * k);
+  ctx.font = "12px sans-serif"; ctx.textAlign = "right";
+  const yDeg = state.view.yAxis === "deg", tick = (rel, lab) => { const y = Y(sOff + rel); ctx.fillStyle = "#94a3b8"; ctx.fillText(lab, padL - 6, y + 4); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(0), y); ctx.lineTo(X(g.stockLength), y); ctx.stroke(); };
+  if (yDeg) { [0, 90, 180, 270].forEach((v) => tick((((Geometry.degToS(v, sec) - sOff) % C) + C) % C, `${v}°`)); tick(C, `${fmt(anchorDeg === 0 ? 360 : anchorDeg, 0)}°`); if (anchorDeg !== 0) tick(0, `${fmt(anchorDeg, 0)}°`); }
+  else [0, 0.25, 0.5, 0.75, 1].forEach((r) => tick(r * C, fmt(r * C, 0)));
+  ctx.textAlign = "center"; ctx.fillStyle = "#94a3b8";
+  for (let x = Math.ceil(xMin / 50) * 50; x <= xMax; x += 50) { ctx.fillText(String(x), X(x), H - 10); ctx.strokeStyle = "#1e293b"; ctx.beginPath(); ctx.moveTo(X(x), yBot); ctx.lineTo(X(x), yTop); ctx.stroke(); }
+  ctx.save();
+  try {
+    ctx.beginPath(); ctx.rect(padL, yTop, W - padL - padR, C * k); ctx.clip();
+    const stroke = (pts, color, w, dash) => [-1, 0, 1].forEach((m) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1] + m * C)) : ctx.moveTo(X(p[0]), Y(p[1] + m * C)))); ctx.stroke(); ctx.setLineDash([]); });
+    if (state.view.nominal) res.items.forEach((it) => stroke(it.nominal.concat([[it.nominal[0][0], it.nominal[0][1] + (it.periodic ? C : 0)]]), "#3b82f6", 1.2));
+    let cur = [0, 0], idx = 0;
+    const start = (pc) => (pc.pre.length ? pc.pre[0] : pc.body[0]);
+    res.items.forEach((it) => it.pieces.forEach((pc) => {
+      const s0 = start(pc);
+      stroke([cur, [s0[0], s0[1]]], "#ef4444", 1, [4, 4]);
+      stroke([...pc.body, ...pc.ov.slice(1)], COL.cut, 2);
+      if (pc.pre.length) stroke(pc.pre, "#e879f9", 2.2);
+      if (pc.post.length) stroke(pc.post, "#e879f9", 2.2);
+      cur = Process.seq(pc).slice(-1)[0].slice();
+    }));
+    res.items.forEach((it) => it.gaps.forEach((gp, i) => stroke(gp, (it.gapKinds || [])[i] === "temp" ? COL.temp : COL.main, 5)));   // 本命タグ/タブ=橙、仮タグ=水色
+    res.items.forEach((it) => it.pieces.forEach((pc) => {                                                                          // 切断順の番号は点から離して描く（線に重ねない）
+      const s0 = start(pc); idx++;
+      [-1, 0, 1].forEach((m) => { const px = X(s0[0]), py = Y(s0[1] + m * C); if (py < yTop - 8 || py > yBot + 8) return; ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(px, py, 5, 0, TAU); ctx.stroke();
+        ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "#0b1220"; ctx.strokeText(String(idx), px + 11, py - 9); ctx.fillStyle = "#facc15"; ctx.fillText(String(idx), px + 11, py - 9); });
+    }));
+  } finally { ctx.restore(); }
+  marks.forEach((m) => {                                                                                                            // タグ位置・幅は右の余白に表示（パス線と重ねない）
+    const y = Y(sOff + m.rel), col = m.kind === "temp" ? COL.temp : COL.main;
+    ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(X(g.stockLength) + 2, y); ctx.lineTo(W - padR + 8, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; ctx.fillRect(W - padR + 8, y - 5, 10, 10); ctx.textAlign = "left"; ctx.font = "11px sans-serif"; ctx.fillText(`${m.kind === "temp" ? "仮" : "本命"} ${fmt(m.w, 0)}mm @${fmt(m.deg, 0)}°`, W - padR + 22, y + 4);
+  });
 }
 
 /* ====================== 描画：簡易3D ====================== */
 const view3 = { yaw: -0.7, pitch: 0.55 };
+const viewCut = { yaw: -0.7, pitch: 0.55 };
 const COL = { cut: "#22c55e", main: "#f97316", temp: "#22d3ee" };      // 2D/3D 共通: 切断=緑 / 本命タグ・タブ=橙 / 仮タグ=水色
 const V3 = {
   add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sc: (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
@@ -873,7 +910,7 @@ function buildScene(res) {
   res.paths.forEach((p) => curves.push(workCurve(p, sec)));
   return { pipes, curves };
 }
-function straightLines(res) {                                          // 直線パイプ＋切断線（＋タグ区間）。折れ曲がり表示のフォールバックにもなる
+function straightLines(res, rollDeg = 0) {                                          // 直線パイプ＋切断線（＋タグ区間）。折れ曲がり表示のフォールバックにもなる
   const sc = buildScene(res), lines = [];
   sc.pipes.forEach((p) => {
     if (p.kind === "prism") {
@@ -891,29 +928,34 @@ function straightLines(res) {                                          // 直線
   sc.curves.forEach((c) => lines.push([c.pts, c.color, 2.4]));
   if (!res.paths.some((p) => p.meta && p.meta.curve)) {
     const sec = Section.of(state.geometry);
-    res.items.forEach((it) => it.gaps.forEach((gp, i) => { if (gp.length > 1) lines.push([gp.map(([x, s]) => { const [y, z] = sec.point(s); return [x, y, z]; }), (it.gapKinds || [])[i] === "temp" ? COL.temp : COL.main, 4.5]); }));
+    res.items.forEach((it) => it.gaps.forEach((gp, i) => { if (gp.length > 1) lines.push([gp.map(([x, s]) => { const [y, z] = sec.point(s); return [x, y, z]; }), (it.gapKinds || [])[i] === "temp" ? COL.temp : COL.main, 6]); }));
   }
+  if (rollDeg) { const c = Math.cos(rollDeg * D2R), sn = Math.sin(rollDeg * D2R); lines.forEach((l) => { l[0] = l[0].map(([x, y, z]) => [x, y * c - z * sn, z * c + y * sn]); }); }   // A=rollDeg を真上へ回す（V字の開きを上向きに）
   return lines;
 }
-function bentLines(res) {                                              // エビ管: ジョイントごとの曲げ角(bendDeg)を累積した折れ曲がりパイプ。切断線=ジョイントの輪（緑）＋タグ
-  const g = state.geometry, sec = Section.of(g), f = g.features.find((x) => x.enabled && x.type === "ebi");
-  if (!f || sec.kind !== "round") return null;
-  const js = Geometry.ebiJoints(f, sec).slice().sort((a, b) => a.x - b.x);
+function ebiTags(f) { const tn = Math.max(0, Math.floor(Number(f.tagN) || 0)), base = f.style === "pie" ? f.phase0 : 0; return Array.from({ length: tn }, (_, j) => ({ phaseDeg: base + f.tagPhase + (360 * j) / tn, widthMm: j === 0 ? f.tagMainW : f.tagTempW, kind: j === 0 ? "main" : "temp" })); }
+function ebiChain(sec) {                                               // 有効な全ての連鎖エビ管（#1,#2,…）のジョイントを X 順に連結（features の先頭1つだけにしない）
+  const out = [];
+  state.geometry.features.forEach((f, fi) => { if (!f.enabled || f.type !== "ebi") return; const tg = ebiTags(f); Geometry.ebiJoints(f, sec).forEach((j) => out.push({ ...j, fi, pie: f.style === "pie", tags: j.tags || tg })); });
+  return out.sort((a, b) => a.x - b.x || a.fi - b.fi);
+}
+function bentLines(res) {                                              // 完成3D: 全セグメントの曲げ角を累積（各ジョイントの曲がる向き=現在の管の枠で測った位相）。仮タグは除去済みとして描かない
+  const g = state.geometry, sec = Section.of(g);
+  if (sec.kind !== "round") return null;
+  const js = ebiChain(sec);
   if (!js.length) return null;
-  const R = sec.R, L = g.stockLength, pie = f.style === "pie", tn = Math.max(0, Math.floor(Number(f.tagN) || 0)), lines = [];
-  const defTags = Array.from({ length: tn }, (_, j) => ({ phaseDeg: f.tagPhase + (360 * j) / tn, widthMm: j === 0 ? f.tagMainW : f.tagTempW, kind: j === 0 ? "main" : "temp" }));
+  const R = sec.R, L = g.stockLength, lines = [];
   let d = [1, 0, 0], u = [0, 0, 1], v = [0, 1, 0], C0 = [0, 0, 0];
-  const phiIn = (pie ? js[0].phaseDeg : js[0].phaseDeg + 180) * D2R;          // 曲がる向き（内側）: パイ=ヒンジ側 / エビ=最長点の反対側
-  let ein = V3.add(V3.sc(u, Math.cos(phiIn)), V3.sc(v, Math.sin(phiIn)));
-  const xs = [0, ...js.map((j) => j.x), L], pieces = [], joints = [];
+  const xs = [0, ...js.map((j) => j.x), Math.max(L, js[js.length - 1].x + 1)], pieces = [], joints = [];
   for (let i = 0; i <= js.length; i++) {
     const Cend = V3.add(C0, V3.sc(d, Math.max(0.1, xs[i + 1] - xs[i])));
     pieces.push({ d, u, v, C0, Cend });
     if (i < js.length) {
-      const jt = js[i]; ein = V3.rot(ein, d, (jt.twistDeg || 0) * D2R);        // twistDeg: 将来の3Dねじれ（曲げ面の回転）
+      const jt = js[i], phi = (jt.bendPhaseDeg ?? (jt.pie ? jt.phaseDeg : jt.phaseDeg + 180)) * D2R;     // パイ=ヒンジ側へ曲がる / A=180 なら反対側へ
+      const ein = V3.rot(V3.add(V3.sc(u, Math.cos(phi)), V3.sc(v, Math.sin(phi))), d, (jt.twistDeg || 0) * D2R);   // twistDeg: 将来の3Dねじれ
       const ax = V3.cross(d, ein), th = jt.bendDeg * D2R, d2 = V3.rot(d, ax, th);
       joints.push({ J: Cend, n: V3.norm(V3.add(d, d2)), jt, d, u, v });
-      u = V3.rot(u, ax, th); v = V3.rot(v, ax, th); ein = V3.rot(ein, ax, th); d = d2; C0 = Cend;
+      u = V3.rot(u, ax, th); v = V3.rot(v, ax, th); d = d2; C0 = Cend;
     }
   }
   const ring = (cen, n, p, psi) => { const q = V3.add(V3.sc(p.u, R * Math.cos(psi)), V3.sc(p.v, R * Math.sin(psi))), t = -V3.dot(q, n) / V3.dot(p.d, n); return V3.add(cen, V3.add(q, V3.sc(p.d, t))); };
@@ -923,19 +965,19 @@ function bentLines(res) {                                              // エビ
     if (i === 0) lines.push([Array.from({ length: N + 1 }, (_, k) => ring(p.C0, sN, p, (2 * Math.PI * k) / N)), "#64748b", 1]);
     if (i === js.length) lines.push([Array.from({ length: N + 1 }, (_, k) => ring(p.Cend, eN, p, (2 * Math.PI * k) / N)), "#64748b", 1]);
   });
-  joints.forEach((j, i) => {
-    const p = pieces[i], tags = j.jt.tags || defTags, N = 180, pt = (k) => ring(j.J, j.n, p, (2 * Math.PI * k) / N);
+  joints.forEach((j, i) => {                                           // 接合ライン=緑。本命タグ(ヒンジ)のみ橙の太線。仮タグは除去済みなので描かない
+    const p = pieces[i], N = 180, pt = (k) => ring(j.J, j.n, p, (2 * Math.PI * k) / N);
     for (let k = 0; k < N; k++) {
       const mid = (2 * Math.PI * (k + 0.5)) / N; let color = COL.cut, w = 2.4;
-      tags.forEach((t) => { if (Math.abs(wrapPi(mid - t.phaseDeg * D2R)) <= t.widthMm / R / 2) { color = t.kind === "main" ? COL.main : COL.temp; w = 4.5; } });
+      j.jt.tags.forEach((t) => { if (t.kind === "main" && Math.abs(wrapPi(mid - t.phaseDeg * D2R)) <= t.widthMm / R / 2) { color = COL.main; w = 6; } });
       lines.push([[pt(k), pt(k + 1)], color, w]);
     }
   });
-  lines.meta = { pieces, joints, totalDeg: js.reduce((t, j) => t + j.bendDeg, 0) };
+  lines.meta = { pieces, joints, totalDeg: js.reduce((t, j) => t + j.bendDeg, 0), dFinal: d };
   return lines;
 }
-function renderLines(ctx, cv, lines, note) {
-  const W = cv.width, H = cv.height, cy = Math.cos(view3.yaw), sy = Math.sin(view3.yaw), cp = Math.cos(view3.pitch), sp = Math.sin(view3.pitch);
+function renderLines(ctx, cv, lines, note, view = view3) {
+  const W = cv.width, H = cv.height, cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
   const proj = ([X, Y, Z]) => { const x1 = X * cy - Y * sy, y1 = X * sy + Y * cy; return [x1, y1 * sp + Z * cp]; };
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   lines.forEach((l) => l[0].forEach((q) => { const [a, b] = proj(q); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }));
@@ -948,16 +990,27 @@ function renderLines(ctx, cv, lines, note) {
 function draw3D(res) {                                                 // 折れ曲がり → 直線＋切断線 → メッセージ の順にフォールバック（Consoleにエラーを出さない）
   const cv = $("cv3d"), ctx = cv.getContext("2d"), base = "X→軸方向 / Z↑ A=0（パイプ上面）";
   let bentFailed = false;
-  try { const lines = bentLines(res); if (lines) { renderLines(ctx, cv, lines, `エビ管: 折れ曲がり表示（総曲げ ${fmt(lines.meta.totalDeg, 1)}°）／ ${base}`); return; } } catch (e) { bentFailed = true; }
+  try { const lines = bentLines(res); if (lines) { renderLines(ctx, cv, lines, `完成3D（仮タグ除去・接合後）: 全${lines.meta.joints.length}ジョイント・総曲げ ${fmt(lines.meta.totalDeg, 1)}° ／ ${base}`); return; } } catch (e) { bentFailed = true; }
   try { renderLines(ctx, cv, straightLines(res), `${bentFailed ? "⚠ 折れ曲がり表示に失敗したため直線表示にしています ／ " : ""}${base}`); return; } catch (e) { /* 次へ */ }
   try { ctx.clearRect(0, 0, cv.width, cv.height); ctx.fillStyle = "#94a3b8"; ctx.font = "14px sans-serif"; ctx.fillText("3D表示を生成できませんでした（2D展開図・Gコードは有効です）", 20, 40); } catch (e) { /* 何もしない */ }
 }
+function cutRollDeg() { const f = state.geometry.features.find((x) => x.enabled && x.type === "ebi" && x.style === "pie"); return f && Section.of(state.geometry).kind === "round" ? f.phase0 + 180 : 0; }
+function drawCut3D(res) {                                              // ② 切断プレビュー: 曲げを累積しない加工中ストレート円筒（V字の開き=上）
+  const cv = $("cvCut3d"), ctx = cv.getContext("2d"), roll = cutRollDeg(), g = state.geometry;
+  const note = `加工中ストレート円筒 L${fmt(g.stockLength, 0)}${Section.of(g).kind === "round" ? ` × OD${fmt(g.od, 1)}` : ""}${roll ? ` ／ V字の開き(A=${fmt(((roll % 360) + 360) % 360, 0)}°)を上向き` : ""}`;
+  try { renderLines(ctx, cv, straightLines(res, roll), note, viewCut); return; } catch (e) { /* 次へ */ }
+  try { ctx.clearRect(0, 0, cv.width, cv.height); ctx.fillStyle = "#94a3b8"; ctx.font = "14px sans-serif"; ctx.textAlign = "left"; ctx.fillText("切断プレビューを生成できませんでした（2D展開図・Gコードは有効です）", 20, 40); } catch (e) { /* 何もしない */ }
+}
 (function bind3D() {
-  const cv = $("cv3d"); let drag = null;
-  cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, yaw: view3.yaw, pitch: view3.pitch }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener("pointermove", (e) => { if (!drag) return; view3.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; view3.pitch = Math.max(-1.5, Math.min(1.5, drag.pitch + (e.clientY - drag.y) * 0.01)); if (last) draw3D(last); });
-  cv.addEventListener("pointerup", () => { drag = null; });
+  const bindDrag = (cv, view, redraw) => {
+    let drag = null;
+    cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch }; try { cv.setPointerCapture(e.pointerId); } catch (_) { /* 何もしない */ } });
+    cv.addEventListener("pointermove", (e) => { if (!drag) return; view.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; view.pitch = Math.max(-1.5, Math.min(1.5, drag.pitch + (e.clientY - drag.y) * 0.01)); if (last) redraw(last); });
+    cv.addEventListener("pointerup", () => { drag = null; });
+  };
+  bindDrag($("cv3d"), view3, draw3D); bindDrag($("cvCut3d"), viewCut, drawCut3D);
   [["v3Iso", -0.7, 0.55], ["v3Top", 0, 1.5], ["v3Side", 0, 0], ["v3End", -1.5708, 0]].forEach(([id, y, p]) => $(id).addEventListener("click", () => { view3.yaw = y; view3.pitch = p; if (last) draw3D(last); }));
+  [["cutIso", -0.7, 0.55], ["cutSide", 0, 0], ["cutEnd", -1.5708, 0]].forEach(([id, y, p]) => $(id).addEventListener("click", () => { viewCut.yaw = y; viewCut.pitch = p; if (last) drawCut3D(last); }));
 })();
 
 /* ====================== Undo（加工内容＋パイプ寸法のスナップショット履歴） ====================== */
@@ -990,7 +1043,7 @@ function refresh() {
   const list = res.issues.slice().sort((a, b) => ({ error: 0, warn: 1, info: 2 }[a.level] - { error: 0, warn: 1, info: 2 }[b.level]));
   const errs = list.filter((i) => i.level === "error").length;
   $("preflight").innerHTML = (errs ? "" : '<div class="pf ok">✅ 致命的なエラーはありません（警告は確認してください）</div>') + list.map((i) => `<div class="pf ${i.level}">${{ error: "⛔", warn: "⚠️", info: "ℹ️" }[i.level]} ${esc(i.msg)}</div>`).join("");
-  draw2D(res); draw3D(res);
+  draw2D(res); drawCut3D(res); draw3D(res);
   $("yAxisBtn").textContent = `縦軸: ${state.view.yAxis === "deg" ? "角度 A °" : "弧長 mm"}`;
   $("nomBtn").textContent = `元の形（青）: ${state.view.nominal ? "表示" : "非表示"}`;
 }
@@ -1020,7 +1073,7 @@ $("preDel").addEventListener("click", () => { const p = presets(), n = $("preLis
 
 /* ====================== 起動 ====================== */
 buildStatic(); syncStatic(); renderPresets(); renderFeatures(); refresh();
-window.SnapPipe = { draw3D, bentLines, straightLines, COL, get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
+window.SnapPipe = { draw2D, draw3D, drawCut3D, bentLines, straightLines, ebiChain, cutRollDeg, view3, viewCut, COL, get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
 })();
 </script>
 </body>
