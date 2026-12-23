@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SnapPipe Phase 1 MVP v0.5.0</title>
+<title>SnapPipe Phase 1 MVP v0.6.0</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#0b1220;--text:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--border:#334155}
 *{box-sizing:border-box}
@@ -35,7 +35,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <body>
 <div class="wrap">
   <div class="card">
-    <h1>SnapPipe <small>Phase 1 MVP v0.5.0 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
+    <h1>SnapPipe <small>Phase 1 MVP v0.6.0 ／ 丸・角パイプ用 CNCプラズマ切断 Gコード生成（ロータリーA軸）</small></h1>
     <div class="muted">内部計算はすべて mm（展開図：X=軸方向 / Y=円周方向の弧長）。Gコードの A 軸は <b>deg</b>（A = 弧長 ÷ (π×OD) × 360）で出力します。実機未検証です。必ず空運転（トーチOFF）で確認してから使ってください。</div>
   </div>
 
@@ -117,7 +117,7 @@ canvas{width:100%;background:#090d16;border-radius:8px;border:1px solid var(--bo
 <script>
 (function () {
 "use strict";
-const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.5.0 (Phase 1 MVP + Undo / square pipe / mixed-section mock / ebi-kan pie-cut with tags)";
+const D2R = Math.PI / 180, TAU = Math.PI * 2, VERSION = "SnapPipe 0.6.0 (Phase 1 MVP + Undo / square pipe / mixed-section mock / ebi-kan pie-cut with tags)";
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const num = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
@@ -125,22 +125,24 @@ const fmt = (v, n = 3) => { const r = Number(v.toFixed(n)); return (r === 0 ? 0 
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 /* ====================== state ====================== */
+const nvNum = (v, d) => { const x = Number(v); return v !== "" && v != null && Number.isFinite(x) ? x : d; };   // NaN/空/未定義ガード
 const ABS_MIN_PIECE_MM = 10;                                           // 物理的な絶対下限
-function minPieceMm(g) {                                               // 最小ピース長（最小ピッチ）: UI表示・プリフライト・隣接マージ・中心線取り込みで共通に参照する
+const minPieceMm = (g) => minCurvePitchMm(g);                           // 旧名（互換）
+function minCurvePitchMm(g) {                                               // 急カーブ最小ピッチ minCurvePitchMm: UI表示・プリフライト・隣接マージ・中心線取り込みで共通に参照する
   const od = g.type === "square" ? Math.min(Number(g.w) || 0, Number(g.h) || 0) : Number(g.od) || 0;
-  if (g.pitchMode === "manual") return Math.max(ABS_MIN_PIECE_MM, Number(g.manualMinPieceMm) || 0);
-  const r = Number(g.pitchRatio) > 0 ? Number(g.pitchRatio) : 0.6;
+  if (g.pitchMode === "manual") return Math.max(ABS_MIN_PIECE_MM, nvNum(g.manualMinPitchMm, nvNum(g.manualMinPieceMm, 0)));
+  const r = nvNum(g.pitchRatio, 0.6) > 0 ? nvNum(g.pitchRatio, 0.6) : 0.6;
   return Math.max(ABS_MIN_PIECE_MM, Math.round(od * r * 10) / 10);
 }
 function updateMinPieceInfo() {
   const el = $("minPieceInfo"); if (!el) return;
   const g = state.geometry, od = g.type === "square" ? Math.min(g.w, g.h) : g.od;
-  el.textContent = `現在の最小ピッチ: ${fmt(minPieceMm(g), 1)}mm（${g.pitchMode === "manual" ? `手動 ${fmt(g.manualMinPieceMm, 1)}mm` : `自動: ${fmt(od, 1)} × ${fmt(Number(g.pitchRatio) > 0 ? g.pitchRatio : 0.6, 2)}`}・下限 ${ABS_MIN_PIECE_MM}mm）`;
+  el.textContent = `現在の急カーブ最小ピッチ: ${fmt(minPieceMm(g), 1)}mm（${g.pitchMode === "manual" ? `手動 ${fmt(g.manualMinPitchMm, 1)}mm` : `自動: ${fmt(od, 1)} × ${fmt(Number(g.pitchRatio) > 0 ? g.pitchRatio : 0.6, 2)}`}・下限 ${ABS_MIN_PIECE_MM}mm）`;
 }
 function defaultState() {
   return {
     app: "SnapPipe", schema: 1,
-    geometry: { type: "round", od: 48.6, w: 50, h: 50, rc: 6, wall: 2.4, stockLength: 500, pitchMode: "auto", pitchRatio: 0.6, manualMinPieceMm: 30, features: [] },   // 単管パイプ標準 48.6×2.4 / L500
+    geometry: { type: "round", od: 48.6, w: 50, h: 50, rc: 6, wall: 2.4, stockLength: 500, pitchMode: "auto", pitchRatio: 0.6, manualMinPitchMm: 30, features: [] },   // 単管パイプ標準 48.6×2.4 / L500
     process: {
       kerf_mm: 1.5, feed_mm_min: 1800, pierce_s: 0.5,
       leadIn: { type: "arc", len_mm: 5 }, leadOut: { enabled: true, len_mm: 5 },
@@ -155,7 +157,7 @@ function defaultState() {
   };
 }
 const FEATURE_DEFAULTS = {
-  cl: () => ({ type: "cl", enabled: true, csv: "", mode: "hybrid", hingePriority: "on", hingeTolDeg: 15, minBridgeMm: 4, merge: "on", notch: "on", x0: 30, tagN: 3, tagMainW: 4, tagTempW: 10, kerfPos: "center", kerf: 0, overlapDeg: -1, chuckSide: "x0", cutOrder: "free_first" }),
+  cl: () => ({ type: "cl", enabled: true, csv: "", mode: "hybrid", splitMode: "bend", targetBendDeg: 12, minBendDeg: 3, hingePriority: "on", hingeTolDeg: 15, minBridgeMm: 4, merge: "on", notch: "on", x0: 30, tagN: 3, tagMainW: 4, tagTempW: 10, kerfPos: "center", kerf: 0, overlapDeg: -1, chuckSide: "x0", cutOrder: "free_first" }),
   ebi: () => ({ type: "ebi", enabled: true, style: "ebi", x0: 80, pieces: 5, totalDeg: 90, pitchMode: "auto", bendR: 72.9, pitch: 29, phase0: 0, kerfPos: "center", kerf: 0, overlapDeg: -1,
     tagN: 3, tagMainW: 4, tagTempW: 10, tagPhase: 0, chuckSide: "x0", cutOrder: "chuck_first", joints: null }),
   miter: () => ({ type: "miter", enabled: true, x0: 100, angle: 45, base: "face", ref: "center", dir: 0, keep: "+x" }),
@@ -340,10 +342,12 @@ const CL = {
     const an = CL.empty(), V = V3;
     let pts = pts0.map((p) => p.slice());
     if (pts.length < 3) { an.errors.push(`頂点数が ${pts.length} です（3点以上必要）`); return an; }
-    for (let i = 1; i < pts.length - 1;) { const a = V.norm(V.sub(pts[i], pts[i - 1])), b = V.norm(V.sub(pts[i + 1], pts[i])); if (Math.acos(clampU(V.dot(a, b))) < 0.1 * D2R) { pts.splice(i, 1); an.merged++; } else i++; }
+    { const o2 = [pts[0].slice(), pts[1].slice()];                                       // 同一直線上の点(折れ角<0.1°)を1パスで統合（O(n)）
+      for (let i = 2; i < pts.length; i++) { const a = V.sub(o2[o2.length - 1], o2[o2.length - 2]), b = V.sub(pts[i], o2[o2.length - 1]), la = Math.hypot(a[0], a[1], a[2]), lb = Math.hypot(b[0], b[1], b[2]); if (la > 1e-9 && lb > 1e-9 && Math.acos(clampU(V.dot(a, b) / (la * lb))) < 0.1 * D2R) o2[o2.length - 1] = pts[i].slice(); else o2.push(pts[i].slice()); }
+      an.merged = pts.length - o2.length; pts = o2; }
     an.pts = pts;
     if (pts.length < 3) { an.errors.push("曲がり（折れ角）がありません（全頂点がほぼ一直線です）"); return an; }
-    for (let i = 0; i < pts.length - 1; i++) { const d = V.sub(pts[i + 1], pts[i]), len = Math.hypot(d[0], d[1], d[2]); an.segs.push({ len, u: V.sc(d, 1 / len) }); an.totalLen += len; }
+    for (let i = 0; i < pts.length - 1; i++) { const d = V.sub(pts[i + 1], pts[i]), len = Math.hypot(d[0], d[1], d[2]); if (!(len > 1e-6)) { an.errors.push(`頂点 ${i + 1} と ${i + 2} が同一点です`); return an; } an.segs.push({ len, u: V.sc(d, 1 / len) }); an.totalLen += len; }
     let uu = null, vv = null, nPrev = null;
     for (let j = 1; j < an.segs.length; j++) {
       const a = an.segs[j - 1].u, b = an.segs[j].u, cr = V.cross(a, b), crl = Math.hypot(cr[0], cr[1], cr[2]), alpha = Math.acos(clampU(V.dot(a, b))) / D2R;
@@ -382,21 +386,70 @@ const CL = {
     }
     return out;
   },
-  // 極小ピース（最短部 < minPieceMm）の隣接マージ。ピース番号 i は P[i]〜P[i+1]。端のピースも含め、
-  // 端点は動かさず内側の頂点を1つ削って隣のセグメントへ吸収する（形状のずれが小さい側の頂点を選ぶ）。結果は同じ入力なら使い回す
+  // カット点の抽出（累積曲げ角ベース）: 直線部は切らず、曲がりが累積 target° に達した頂点だけを候補にする。
+  //  ・候補でも、直前の採用点からの距離が minPitch 未満なら見送り、次の頂点まで待つ（累積は持ち越し）
+  //  ・終端/先端の端数は隣へ吸収、最終的な折れ角が minBend 未満の点は直線とみなして除外
+  //  ループは全て上限付き（O(n) の走査＋最大200回の収束ループ）で、配列長が2未満になれば終了する
+  select(pts, o) {
+    const V = V3, n = pts.length, res = { pts: pts.map((p) => p.slice()), idx: [0, Math.max(0, n - 1)], dev: 0, postponed: 0, straight: 0, endAbsorbed: 0 };
+    const target = Number.isFinite(o.target) && o.target > 0 ? o.target : 12, minBend = Number.isFinite(o.minBend) && o.minBend >= 0 ? o.minBend : 3, minPitch = Number.isFinite(o.minPitch) && o.minPitch > 0 ? o.minPitch : ABS_MIN_PIECE_MM;
+    if (n < 3) return res;
+    const dir = [];
+    for (let i = 0; i < n - 1; i++) { const d = V.sub(pts[i + 1], pts[i]), l = Math.hypot(d[0], d[1], d[2]); dir.push(l > 1e-9 ? V.sc(d, 1 / l) : dir[i - 1] || [1, 0, 0]); }   // 長さ0は前の向きで代用（ゼロ除算防止）
+    const dist = (a, b) => Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1], pts[a][2] - pts[b][2]);
+    const ad = [0]; let cum = 0, last = 0;
+    for (let i = 1; i < n - 1; i++) {
+      cum += Math.acos(clampU(V.dot(dir[i - 1], dir[i]))) / D2R;
+      if (cum >= target - 1e-9) { if (dist(last, i) >= minPitch) { ad.push(i); last = i; cum = 0; } else res.postponed++; }
+    }
+    ad.push(n - 1);
+    for (let g = 0; g < n && ad.length > 2 && dist(ad[ad.length - 2], n - 1) < minPitch; g++) { ad.splice(ad.length - 2, 1); res.endAbsorbed++; }   // 終端の端数を吸収
+    for (let g = 0; g < n && ad.length > 2 && dist(0, ad[1]) < minPitch; g++) { ad.splice(1, 1); res.endAbsorbed++; }                              // 先端の端数を吸収
+    for (let it = 0; it < 200 && ad.length > 2; it++) {                                                                                           // 最終折れ角 < minBend は直線とみなして除外（安定するまで）
+      const keep = [ad[0]]; let removed = false;
+      for (let k = 1; k < ad.length - 1; k++) {
+        const a = V.sub(pts[ad[k]], pts[keep[keep.length - 1]]), b = V.sub(pts[ad[k + 1]], pts[ad[k]]), la = Math.hypot(a[0], a[1], a[2]), lb = Math.hypot(b[0], b[1], b[2]);
+        const ang = la > 1e-9 && lb > 1e-9 ? Math.acos(clampU(V.dot(a, b) / (la * lb))) / D2R : 0;
+        if (ang < minBend) { removed = true; res.straight++; } else keep.push(ad[k]);
+      }
+      keep.push(ad[ad.length - 1]); ad.length = 0; keep.forEach((x) => ad.push(x));
+      if (!removed) break;
+    }
+    let dev = 0;                                                                                                                                  // 元の頂点列から採用点を結んだ折れ線までのずれ（最大）
+    for (let k = 0; k < ad.length - 1; k++) {
+      const a = pts[ad[k]], b = pts[ad[k + 1]], ab = V.sub(b, a), l2 = V.dot(ab, ab);
+      for (let i = ad[k] + 1; i < ad[k + 1]; i++) { const t = l2 > 1e-12 ? Math.max(0, Math.min(1, V.dot(V.sub(pts[i], a), ab) / l2)) : 0, q = V.add(a, V.sc(ab, t)), d = V.sub(pts[i], q); dev = Math.max(dev, Math.hypot(d[0], d[1], d[2])); }
+    }
+    res.idx = ad.slice(); res.pts = ad.map((i) => pts[i].slice()); res.dev = Number.isFinite(dev) ? dev : 0;
+    return res;
+  },
+  MAX_PTS: 20000,
+  // 極小ピース（ミター張り出しを含む最短部 < 最小ピッチ）の隣接マージ（2段目の安全弁）。ピース番号 i は P[i]〜P[i+1]。
+  // 端点は動かさず内側の頂点を1つ削って隣のセグメントへ吸収する（形状のずれが小さい側）。同じ入力なら結果を使い回す
   resolve(f, sec, st) {
-    const g = st.geometry, minP = minPieceMm(g), key = JSON.stringify([f.csv, f.mode, f.merge, f.hingePriority, f.hingeTolDeg, f.x0, f.kerf, st.process.kerf_mm, sec.R, minP]);
+    const g = st.geometry, minP = minCurvePitchMm(g), tgt = nvNum(f.targetBendDeg, 12), mnb = nvNum(f.minBendDeg, 3), sm = f.splitMode === "vertex" ? "vertex" : "bend";
+    const key = JSON.stringify([f.csv, f.mode, f.merge, f.hingePriority, f.hingeTolDeg, f.x0, f.kerf, st.process.kerf_mm, sec.R, minP, tgt, mnb, sm]);
     if (CL._rk === key) return CL._rv;
-    const base = CL.get(f), out = { parse: base.parse, raw: base.an, an: base.an, merges: [], errors: [], minP, plan: null, stuck: null };
+    const base = CL.get(f), out = { parse: base.parse, raw: base.an, rawPts: base.parse.pts, an: CL.empty(), merges: [], errors: [], minP, plan: null, stuck: null, sel: null, tgt, mnb, split: sm, mergeSkipped: false };
     CL._rk = key; CL._rv = out;
-    if (base.parse.errors.length || base.an.errors.length || !(sec.R > 0)) return out;
-    const dseg = (p, a, b) => { const ab = V3.sub(b, a), l2 = V3.dot(ab, ab) || 1, t = clampU(2 * (V3.dot(V3.sub(p, a), ab) / l2) - 1) / 2 + 0.5, q = V3.add(a, V3.sc(ab, t)), d = V3.sub(p, q); return Math.hypot(d[0], d[1], d[2]); };
-    let pts = base.an.pts.map((p) => p.slice()), an = base.an;
+    if (base.parse.errors.length || !(sec.R > 0)) return out;
+    if (base.parse.pts.length > CL.MAX_PTS) { out.errors.push(`頂点数 ${base.parse.pts.length} が多すぎます（上限 ${CL.MAX_PTS}）`); return out; }
+    let pts0 = base.parse.pts.map((p) => p.slice());
+    if (sm === "bend") {
+      out.sel = CL.select(pts0, { target: tgt, minBend: mnb, minPitch: minP });
+      if (out.sel.pts.length < 3) { out.errors.push(`累積曲げ角が ${fmt(tgt, 1)}° に達する折れ点がない、または最終折れ角が ${fmt(mnb, 1)}° 未満の直線とみなされ、カット点がありません`); return out; }
+      pts0 = out.sel.pts;
+    }
+    let an = CL.analyze(pts0);
+    if (an.errors.length) { out.an = an; return out; }
+    let pts = an.pts.map((p) => p.slice());
+    const dseg = (p, a, b) => { const ab = V3.sub(b, a), l2 = V3.dot(ab, ab) || 1, t = Math.max(0, Math.min(1, V3.dot(V3.sub(p, a), ab) / l2)), q = V3.add(a, V3.sc(ab, t)), d = V3.sub(p, q); return Math.hypot(d[0], d[1], d[2]); };
+    const canMerge = f.merge !== "off" && an.segs.length <= 400; out.mergeSkipped = f.merge !== "off" && !canMerge;
     for (let it = 0; it < 60; it++) {
       const pl = CL.plan(f, an, sec, st);
       let wi = -1, wv = Infinity;
       pl.pieces.forEach((pc) => { if (pc.minLen < minP && pc.minLen < wv) { wv = pc.minLen; wi = pc.i; } });
-      if (wi < 0 || f.merge === "off") { out.plan = pl; out.an = an; return out; }
+      if (wi < 0 || !canMerge) { out.plan = pl; out.an = an; return out; }
       const n = pts.length, cands = [];
       if (wi >= 1) cands.push(wi);
       if (wi + 1 <= n - 2) cands.push(wi + 1);
@@ -429,13 +482,14 @@ function featAnchorDeg(g, sec) {                                       // 2D展�
 }
 function clSummaryHtml(f, sec) {
   if (!String(f.csv || "").trim()) return "CSVを貼り付けるか、ファイル／サンプルを読み込んでください。";
-  const base = CL.get(f), perr = base.parse.errors.concat(base.an.errors || []), head = `頂点 ${base.parse.pts.length}（重複除去 ${base.parse.dup}／ヘッダ・不正行スキップ ${base.parse.skipped}${base.an.merged ? `／同一直線上の ${base.an.merged} 点を統合` : ""}）`;
-  if (perr.length) return `${head}<br><span style="color:#f87171">⛔ ${perr.map(escHtml).join("<br>⛔ ")}</span>`;
+  const base = CL.get(f), head = `頂点 ${base.parse.pts.length}（重複除去 ${base.parse.dup}／ヘッダ・不正行スキップ ${base.parse.skipped}）`;
+  if (base.parse.errors.length) return `${head}<br><span style="color:#f87171">⛔ ${base.parse.errors.map(escHtml).join("<br>⛔ ")}</span>`;
   if (sec.kind !== "round") return `${head}<br><span style="color:#f87171">⛔ 丸パイプのみ対応です</span>`;
-  const c = CL.resolve(f, sec, state);
-  if (c.errors.length || !c.plan) return `${head}<br><span style="color:#f87171">⛔ ${c.errors.map(escHtml).join("<br>⛔ ")}</span>`;
+  const c = CL.resolve(f, sec, state), errs = c.an.errors.concat(c.errors);
+  if (errs.length || !c.plan) return `${head}<br><span style="color:#f87171">⛔ ${errs.map(escHtml).join("<br>⛔ ")}</span>`;
   const pl = c.plan, L = state.geometry.stockLength, nh = pl.joints.filter((j) => j.hinge).length, mg = c.merges.length;
-  return `${head}<br>総全長 ${fmt(c.an.totalLen, 1)} mm ／ 最大曲げ角 ${fmt(c.an.maxBend, 1)}° ／ 最大ねじり角 ${fmt(c.an.maxTwist, 1)}° ／ 最小ピース長 ${fmt(c.minP, 1)} mm（共通設定）<br>必要材料長 L ≈ <b>${fmt(pl.xEnd, 1)} mm</b>（先端余白 ${fmt(Number(f.x0) || 0, 0)} ＋ 全長 ＋ 切り離しカーフ ${fmt(pl.off, 1)}）${pl.xEnd > L ? ` <b style="color:#fbbf24">⚠ 現在の L=${fmt(L, 0)} mm を超えています</b>` : `（現在の L=${fmt(L, 0)} mm）`}` +
+  return `${head}<br>` + (c.sel ? `カット点 ${c.sel.pts.length - 2}（累積曲げ角 ${fmt(c.tgt, 1)}° ごと／急カーブ最小ピッチ ${fmt(c.minP, 1)}mm／直線として除外 ${c.sel.straight}・ピッチ待ち ${c.sel.postponed}・端数吸収 ${c.sel.endAbsorbed}／形状のずれ最大 ${fmt(c.sel.dev, 2)}mm）<br>` : "") +
+    `総全長 ${fmt(c.an.totalLen, 1)} mm ／ 最大曲げ角 ${fmt(c.an.maxBend, 1)}° ／ 最大ねじり角 ${fmt(c.an.maxTwist, 1)}°<br>必要材料長 L ≈ <b>${fmt(pl.xEnd, 1)} mm</b>（先端余白 ${fmt(Number(f.x0) || 0, 0)} ＋ 全長 ＋ 切り離しカーフ ${fmt(pl.off, 1)}）${pl.xEnd > L ? ` <b style="color:#fbbf24">⚠ 現在の L=${fmt(L, 0)} mm を超えています</b>` : `（現在の L=${fmt(L, 0)} mm）`}` +
     (mg ? `<br>極小ピースを ${mg} 箇所マージ（形状のずれ最大 ${fmt(Math.max(...c.merges.map((m) => m.deviation)), 2)} mm）` : "") + `<br>継手 ${pl.joints.length}: ヒンジ ${nh} ／ 切り離し ${pl.joints.length - nh}<br>` +
     pl.joints.map((j) => `J${j.j} ${j.hinge ? `ヒンジ${j.hingeBy === "tolerance" ? "(許容角内)" : ""}` : "切離"} 曲げ${fmt(j.alpha, 1)}° ねじり${fmt(j.twist, 1)}° 累積ロール${fmt(j.Phi, 1)}° → ストック上 A=${fmt(j.phase, 1)}°`).join("<br>");
 }
@@ -701,7 +755,7 @@ const Process = {
       const P0 = body[0], T0 = vnorm(sub(body[1], body[0]));
       let pre = [], post = [], ov = [];
       if (P.leadIn.type !== "none" && !tooSmall && !path.noLead) for (const l of [Li, Li / 2, Li / 4]) { if (l < 0.5) break; const c = leadPts("in", P0, T0, nrm(T0), P.leadIn.type, l); if (okLead(c.slice(0, -2))) { pre = c; break; } }
-      if (closed) { const ovMm = path.kind === "cutoff" ? (C * (path.overlap_deg ?? P.overlap_deg)) / 360 : P.holeOverlap_mm; if (ovMm > 0) ov = slicePoly(body, 0, Math.min(ovMm, per * 0.2)); }
+      if (closed) { const ovMm = path.kind === "cutoff" ? (C * (path.overlap_deg ?? P.overlap_deg)) / 360 : P.holeOverlap_mm; if (ovMm > 0) { ov = slicePoly(body, 0, Math.min(ovMm, per * 0.2)); if (periodic) ov = ov.map((q) => [q[0], q[1] + C]); } }   // 周期経路は body 終端が s0+C なので、重ね切りも +C して A 軸を逆走させない
       if (P.leadOut.enabled && !tooSmall && !path.noLead) {
         const tail = ov.length > 1 ? ov : body, Q = tail[tail.length - 1], Tq = vnorm(sub(tail[tail.length - 1], tail[tail.length - 2]));
         for (const l of [Lo, Lo / 2, Lo / 4]) { if (l < 0.5) break; const c = leadPts("out", Q, Tq, nrm(Tq), P.leadIn.type === "none" ? "arc" : P.leadIn.type, l); if (okLead(c.slice(2))) { post = c; break; } }
@@ -836,7 +890,7 @@ function preflight(st, paths, items) {
     if (js.length > 1) {
       const pitch = js[1].x - js[0].x, A = R * Math.tan(js[0].alphaDeg * D2R), minLen = pitch - (f.style === "pie" ? 4 : 2) * A;
       if (minLen <= 0) issue("error", `エビ管 #${idx + 1}: ピッチ ${fmt(pitch, 1)}mm が短く、隣の切断線が交差します（最短部 ${fmt(minLen, 1)}mm）`);
-      else if (minLen < minPieceMm(g)) issue("warn", `エビ管 #${idx + 1}: ピースの最短部が ${fmt(minLen, 1)}mm と短いです（最小ピース長 ${fmt(minPieceMm(g), 1)}mm 未満）`);
+      else if (minLen < minPieceMm(g)) issue("warn", `エビ管 #${idx + 1}: ピースの最短部が ${fmt(minLen, 1)}mm と短いです（最小ピッチ ${fmt(minPieceMm(g), 1)}mm 未満）`);
     }
     if (tn > 0) [[f.tagMainW, "本命"], [f.tagTempW, "仮"]].forEach(([w, nm]) => { if (w < Math.max(2 * kerf, 2)) issue("warn", `エビ管 #${idx + 1}: ${nm}タグ幅 ${w}mm は極小です（目安 ${fmt(Math.max(2 * kerf, 2), 1)}mm 以上）`); });
     else issue("warn", `エビ管 #${idx + 1}: タグなし（切断後にパイプが暴れる／落下するおそれ）`);
@@ -845,7 +899,7 @@ function preflight(st, paths, items) {
   });
   if (g.features.some((f) => f.enabled && (f.type === "ebi" || f.type === "cl"))) {
     const mp = minPieceMm(g), od = sq ? Math.min(g.w, g.h) : g.od;
-    issue("info", `最小ピース長（最小ピッチ）: ${fmt(mp, 1)}mm（${g.pitchMode === "manual" ? "手動" : `自動: OD ${fmt(od, 1)} × ${fmt(g.pitchRatio, 2)}`}、下限 ${ABS_MIN_PIECE_MM}mm）— 警告・隣接マージ・中心線取り込みで共通に使います`);
+    issue("info", `急カーブ最小ピッチ minCurvePitchMm: ${fmt(mp, 1)}mm（${g.pitchMode === "manual" ? "手動" : `自動: OD ${fmt(od, 1)} × ${fmt(g.pitchRatio, 2)}`}、下限 ${ABS_MIN_PIECE_MM}mm）— 警告・隣接マージ・中心線取り込みで共通に使います`);
   }
   g.features.forEach((f, idx) => {
     if (!f.enabled || f.type !== "cl" || sec.kind !== "round") return;
@@ -857,15 +911,18 @@ function preflight(st, paths, items) {
     const mainW = hp ? Math.max(Number(f.tagMainW) || 0, Number(f.minBridgeMm) || 0) : Number(f.tagMainW) || 0;
     let tn = Math.max(0, Math.floor(Number(f.tagN) || 0)); if (hp && nh && tn < 1) tn = 1;
     issue("info", `${ttl}: 頂点 ${c.an.pts.length}（重複除去 ${c.parse.dup}）, 総全長 ${fmt(c.an.totalLen, 1)}mm, 最大曲げ角 ${fmt(c.an.maxBend, 1)}°, 最大ねじり ${fmt(c.an.maxTwist, 1)}°, 継手 ${pl.joints.length}（ヒンジ ${nh} / 切り離し ${nc}）, 必要材料長 ≈ ${fmt(pl.xEnd, 1)}mm`);
+    if (c.sel) issue(c.sel.dev > 3 ? "warn" : "info", `${ttl}: カット点の抽出（累積曲げ角 ${fmt(c.tgt, 1)}° ごと／最終折れ角 ${fmt(c.mnb, 1)}° 未満は直線として除外／急カーブ最小ピッチ ${fmt(mp, 1)}mm）: 元の頂点 ${c.parse.pts.length} → カット点 ${c.sel.pts.length - 2}（直線として除外 ${c.sel.straight}、ピッチ待ちで見送り ${c.sel.postponed}、端数吸収 ${c.sel.endAbsorbed}、形状のずれ最大 ${fmt(c.sel.dev, 2)}mm）`);
+    if (c.mnb >= c.tgt) issue("warn", `${ttl}: minBendDeg(${fmt(c.mnb, 1)}°) が targetBendDeg(${fmt(c.tgt, 1)}°) 以上です。カット点がほとんど残りません`);
+    if (c.mergeSkipped) issue("warn", `${ttl}: ピース数が多い（${c.an.segs.length}）ため、極小ピースの隣接マージを省略しました。targetBendDeg か最小ピッチを大きくしてください`);
     if (c.merges.length) {
       const mx = Math.max(...c.merges.map((m) => m.deviation));
-      issue(mx > 2 ? "warn" : "info", `${ttl}: 最小ピース長 ${fmt(mp, 1)}mm 未満の極小ピースを ${c.merges.length} 箇所、隣接セグメントへ自動マージしました（元の区間 ${c.merges.map((m) => `#${m.piece}:最短部${fmt(m.minLen, 1)}mm`).join(", ")}／形状のずれ最大 ${fmt(mx, 2)}mm）`);
+      issue(mx > 2 ? "warn" : "info", `${ttl}: 最小ピッチ ${fmt(mp, 1)}mm 未満の極小ピースを ${c.merges.length} 箇所、隣接セグメントへ自動マージしました（元の区間 ${c.merges.map((m) => `#${m.piece}:最短部${fmt(m.minLen, 1)}mm`).join(", ")}／形状のずれ最大 ${fmt(mx, 2)}mm）`);
     }
-    if (c.stuck) issue("warn", `${ttl}: ピース${c.stuck.piece}（最短部 ${fmt(c.stuck.minLen, 1)}mm）は最小ピース長 ${fmt(mp, 1)}mm 未満ですが、これ以上マージできません`);
+    if (c.stuck) issue("warn", `${ttl}: ピース${c.stuck.piece}（最短部 ${fmt(c.stuck.minLen, 1)}mm）は最小ピッチ ${fmt(mp, 1)}mm 未満ですが、これ以上マージできません`);
     if (pl.xEnd > g.stockLength + 1e-6) issue("warn", `${ttl}: 必要全長 ${fmt(pl.xEnd, 1)}mm が材料長 L=${fmt(g.stockLength, 0)}mm を超えます（${fmt(pl.xEnd - g.stockLength, 1)}mm 不足）`);
     pl.pieces.forEach((pc) => {
       if (pc.minLen <= 0) issue("error", `${ttl}: ピース${pc.i + 1}（直管長 ${fmt(pc.len, 1)}mm）の両端のマイター面が干渉します（最短部 ${fmt(pc.minLen, 1)}mm）。直管を長くするか曲げ角を小さくしてください`);
-      else if (pc.minLen < mp) issue("warn", `${ttl}: ピース${pc.i + 1} の最短部が ${fmt(pc.minLen, 1)}mm で、最小ピース長 ${fmt(mp, 1)}mm 未満です`);
+      else if (pc.minLen < mp) issue("warn", `${ttl}: ピース${pc.i + 1} の最短部が ${fmt(pc.minLen, 1)}mm で、最小ピッチ ${fmt(mp, 1)}mm 未満です`);
     });
     if (hp) {
       const nearJ = pl.joints.filter((j) => j.hingeBy === "tolerance");
@@ -942,8 +999,8 @@ const STATIC = {
     ["geometry.od", "外径 OD (mm)", "num", null, { show: "round" }],
     ["geometry.w", "幅 W (mm)", "num", null, { show: "square" }], ["geometry.h", "高さ H (mm)", "num", null, { show: "square" }], ["geometry.rc", "外角R (mm)", "num", null, { show: "square" }],
     ["geometry.wall", "肉厚 t (mm)", "num"], ["geometry.stockLength", "材料の長さ L (mm)", "num"],
-    ["geometry.pitchMode", "最小ピース長（最小ピッチ）の決め方", "sel", [["auto", "自動（外径 × 比率、下限10mm）"], ["manual", "手動（下限10mm）"]]],
-    ["geometry.pitchRatio", "自動: 外径に掛ける比率 pitchRatio", "num"], ["geometry.manualMinPieceMm", "手動: 最小ピース長 (mm)", "num"]
+    ["geometry.pitchMode", "急カーブ最小ピッチ minCurvePitchMmの決め方", "sel", [["auto", "自動（外径 × 比率、下限10mm）"], ["manual", "手動（下限10mm）"]]],
+    ["geometry.pitchRatio", "自動: 外径に掛ける比率 pitchRatio", "num"], ["geometry.manualMinPitchMm", "手動: 最小ピッチ (mm)", "num"]
   ],
   secProc: [
     ["process.kerf_mm", "カーフ幅 (mm)", "num"], ["process.feed_mm_min", "送り速度 F (mm/min)", "num"], ["process.pierce_s", "ピアス遅延 (s)", "num"],
@@ -986,7 +1043,7 @@ function buildStatic() {
   });
 }
 function syncStatic() {
-  const gg = state.geometry; if (gg.pitchMode == null) gg.pitchMode = "auto"; if (!(Number(gg.pitchRatio) > 0)) gg.pitchRatio = 0.6; if (gg.manualMinPieceMm == null) gg.manualMinPieceMm = 30;
+  const gg = state.geometry; if (gg.pitchMode == null) gg.pitchMode = "auto"; if (!(Number(gg.pitchRatio) > 0)) gg.pitchRatio = 0.6; if (gg.manualMinPitchMm == null) gg.manualMinPitchMm = nvNum(gg.manualMinPieceMm, 30);
   document.querySelectorAll("[data-path]").forEach((el) => { const v = getPath(state, el.dataset.path); el.value = typeof v === "boolean" ? String(v) : v; });
   updateMinPieceInfo();
 }
@@ -996,8 +1053,10 @@ const FDEF = {
   cl: () => [
     ["mode", "出力モード", "sel", [["single", "単ピース切り離し（全ジョイントを切り離す。ねじり角が変わる箇所も分離）"], ["hybrid", "連鎖エビ管ハイブリッド（同一平面の曲げはヒンジ維持／ねじり角が変わる箇所は切り離し）"]]],
     ["hingePriority", "ヒンジ優先（ハイブリッド時: 曲げ平面が変わる継手でも、ねじり角が許容角以内なら完全切り離しにせずヒンジを残す）", "sel", [["on", "ON"], ["off", "OFF（同一平面のみヒンジ維持）"]]],
+    ["splitMode", "カット点の抽出", "sel", [["bend", "累積曲げ角ベース（直線部は切らない／急カーブは最小ピッチで間引く）"], ["vertex", "全頂点を継手にする（従来）"]]],
+    ["targetBendDeg", "累積曲げ角 targetBendDeg (°)（この値に達した頂点だけをカット点の候補にする）", "num"], ["minBendDeg", "最終折れ角 minBendDeg (°)（これ未満の点は直線とみなして除外）", "num"],
     ["hingeTolDeg", "ヒンジ優先の許容ねじり角 (°)", "num"], ["minBridgeMm", "ヒンジのブリッジ幅の下限 minBridgeMm (mm)（本命タグ幅をこれ以上に確保）", "num"],
-    ["merge", "極小ピースの隣接マージ（最短部が最小ピース長未満の区間を自動で吸収／最小ピース長はパイプ設定で共通指定）", "sel", [["on", "ON"], ["off", "OFF（警告のみ）"]]],
+    ["merge", "極小ピースの隣接マージ（最短部が最小ピッチ未満の区間を自動で吸収／最小ピッチはパイプ設定で共通指定）", "sel", [["on", "ON"], ["off", "OFF（警告のみ）"]]],
     ["notch", "パイプ端の合いマーク（切り離しカットに入れる次ピースとの位相合わせ用の微小ノッチ）", "sel", [["on", "ON"], ["off", "OFF"]]],
     ["x0", "材料先端〜P0 の位置 X (mm)", "num"],
     ["tagN", "ヒンジ継手のタグ本数", "sel", [["3", "3点＝本命(ヒンジ)＋仮2点（120°等間隔）"], ["4", "4点＝本命(ヒンジ)＋仮3点（90°等間隔）"], ["0", "なし"]]],
@@ -1264,7 +1323,7 @@ function clLines(res) {                                              // 完成3D
       lines.push([[pt(k), pt(k + 1)], color, w]);
     }
   });
-  if (c.merges.length) lines.push([c.raw.pts, "#64748b", 1]);          // マージ前の元の中心線（薄い灰色）
+  if (c.rawPts && (c.rawPts.length > P.length || c.merges.length)) lines.push([c.rawPts, "#64748b", 1]);   // 取り込んだ元の中心線（薄い灰色）
   lines.push([P, "#e2e8f0", 1.6]);                                    // 中心線
   P.forEach((q) => { [[3, 0, 0], [0, 3, 0], [0, 0, 3]].forEach(([a, b, d]) => lines.push([[[q[0] - a, q[1] - b, q[2] - d], [q[0] + a, q[1] + b, q[2] + d]], "#f8fafc", 1.6])); });
   lines.meta = { n: P.length, hinge: pl.joints.filter((j) => j.hinge).length, cut: pl.joints.filter((j) => !j.hinge).length };
@@ -1367,7 +1426,7 @@ $("preDel").addEventListener("click", () => { const p = presets(), n = $("preLis
 
 /* ====================== 起動 ====================== */
 buildStatic(); syncStatic(); renderPresets(); renderFeatures(); refresh();
-window.SnapPipe = { minPieceMm, updateMinPieceInfo, CL, clLines, featAnchorDeg, draw2D, draw3D, drawCut3D, bentLines, straightLines, ebiChain, cutRollDeg, view3, viewCut, COL, get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
+window.SnapPipe = { minCurvePitchMm, minPieceMm, updateMinPieceInfo, CL, clLines, featAnchorDeg, draw2D, draw3D, drawCut3D, bentLines, straightLines, ebiChain, cutRollDeg, view3, viewCut, COL, get state() { return state; }, setState, defaultState, compute, refresh, Geometry, Process, Motion, GCode, Exporters, Section, History, FEATURE_DEFAULTS, get last() { return last; }, fmt };
 })();
 </script>
 </body>
